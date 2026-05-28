@@ -1,0 +1,36 @@
+demucs:
+  official_repo: "https://github.com/facebookresearch/demucs"
+  model_name: "htdemucs_ft"
+  command: "python -m demucs.separate -n htdemucs_ft"
+  supported_models: ["htdemucs", "htdemucs_ft", "htdemucs_6s"]
+
+basic_pitch:
+  official_repo: "https://github.com/spotify/basic-pitch"
+  install: "pip install basic-pitch"
+
+essentia:
+  official_docs: "https://essentia.upf.edu/reference/std_PredominantPitchMelodia.html"
+  install: "pip install essentia"
+
+cue_detr:
+  official_repo: "https://github.com/eth-disco/cue-detr"
+  hf_model_id: "disco-eth/cue-detr"
+  hf_dataset_id: "disco-eth/edm-cue"
+
+anyaccomp:
+  official_repo: "https://github.com/AmphionTeam/AnyAccomp"
+  hf_model_id: "amphion/anyaccomp"
+  download_command: "python -c \"from huggingface_hub import snapshot_download; snapshot_download(repo_id='amphion/anyaccomp', local_dir='./pretrained', repo_type='model')\""
+
+jasco:
+  official_repo: "https://github.com/facebookresearch/audiocraft"
+  hf_model_ids:
+    - "facebook/jasco-chords-drums-400M"
+    - "facebook/jasco-chords-drums-1B"
+    - "facebook/jasco-chords-drums-melody-400M"
+    - "facebook/jasco-chords-drums-melody-1B"
+
+clap:
+  laion_repo: "https://github.com/LAION-AI/CLAP"
+  ms_repo: "https://github.com/microsoft/CLAP"
+  ms_hf_model_id: "microsoft/msclap"

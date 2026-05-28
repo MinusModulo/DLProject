@@ -1,0 +1,53 @@
+audio:
+  sample_rate: 44100
+  mono: false
+  preview_bitrate: "192k"
+  normalize_peak: 0.97
+
+session:
+  keep_existing: true
+  candidate_limit: 3
+  samples_per_vocal: 4
+
+separation:
+  model: "htdemucs_ft"
+  vocal_activity_threshold: 0.015
+  fallback_center_extract: true
+
+melody:
+  method: "auto"
+  frame_hop_seconds: 0.02
+  min_note_seconds: 0.12
+
+phrase:
+  min_duration: 4.0
+  max_duration: 12.0
+  top_a_endings: 4
+  top_b_starts: 4
+
+stitch:
+  gap_beats: [0]
+  default_bpm: 120.0
+  stretch_ratio_b: 1.0
+  pitch_shift_b: 0
+
+generation:
+  backend: "anyaccomp"
+  samples_per_vocal: 4
+  allow_anyaccomp: true
+  allow_jasco: true
+  anyaccomp_root: "third_party/AnyAccomp"
+  anyaccomp_device: "cuda"
+  anyaccomp_n_timesteps: 50
+  anyaccomp_cfg: 3.0
+  anyaccomp_fallback_on_error: true
+
+mix:
+  vocal_gain_db: 0.0
+  accomp_gain_db: -1.0
+  duck_strength: 0.0
+  limiter_peak: 0.98
+
+ranking:
+  prefer_non_clipped: true
+  min_duration_seconds: 8.0

@@ -1,0 +1,71 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.coverage
+htmlcov/
+
+# Environments and local config
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+
+# Build/package artifacts
+build/
+dist/
+*.egg-info/
+
+# Generated pipeline outputs
+outputs/
+runs/
+sessions/
+tmp/
+temp/
+*.log
+
+# Audio/media generated or used locally
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.aac
+*.aiff
+*.aif
+*.mid
+*.midi
+
+# Model weights and large ML artifacts
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.onnx
+*.npy
+*.npz
+pretrained/
+checkpoints/
+models/
+
+# Third-party code and model checkouts are local install artifacts.
+third_party/
+
+# Tool caches
+.cache/
+.ipynb_checkpoints/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

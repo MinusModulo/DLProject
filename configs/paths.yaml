@@ -1,0 +1,4 @@
+project_root: "."
+outputs_root: "outputs/sessions"
+anyaccomp_path: "third_party/AnyAccomp"
+audiocraft_path: "../audiocraft"
