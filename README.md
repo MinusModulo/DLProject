@@ -97,6 +97,18 @@ third_party/
 
 If AnyAccomp is not available, the code can still run fallback/demo generation paths where supported, but those outputs are marked as fallback in metadata.
 
+## AnyAccomp Editing Experiments
+
+The local AnyAccomp wrapper supports optional edit modes for transition quality experiments:
+
+- `none`: vanilla AnyAccomp, or prompt-only generation when left/right prompt seconds are set.
+- `sdedit`: initialize sampling from a noised stem-based accompaniment.
+- `repaint`: legacy direct mel pull, kept for ablation only.
+- `ilvr`: recommended low-frequency temporal refinement.
+- `hybrid`: SDEdit initialization plus ILVR refinement.
+
+See [docs/anyaccomp_editing.md](docs/anyaccomp_editing.md) for implementation details, commands, and ablation notes.
+
 ## Web UI
 
 ```bash
@@ -108,6 +120,6 @@ Open the printed local URL, upload two songs, and run the pipeline.
 ## TODO
 
 1. Add reasonable cut point selector.
-2. Add SDEdit or Repaint for consistency with original song.
+2. Improve SDEdit / ILVR / prompt editing for consistency with original song.
 3. Optional: use ACE-Step or A2SB for finetuning the final mix.
 # DLProject
