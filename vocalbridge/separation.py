@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
+import os
 import shutil
 import subprocess
 import sys
-import importlib.util
-import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,10 @@ from .audio_io import audio_stats, ensure_dir, normalize_peak, read_audio, write
 
 
 STEMS = ("vocals", "drums", "bass", "other")
+ROFORMER_MODEL_ID = "AEmotionStudio/roformer-models"
+ROFORMER_MODEL_SUBDIR = "mel_band_roformer/4stems_large"
+ROFORMER_LOCAL_DIR = Path("pretrained") / "roformer" / "mel_band_roformer" / "4stems_large"
+ROFORMER_CODE_ROOT = Path("third_party") / "Music-Source-Separation-Training"
 
 
 def _fallback_stems(input_path: Path, output_dir: Path, sr: int) -> dict:
@@ -43,6 +48,228 @@ def lowpass(audio: np.ndarray, sr: int, cutoff: float) -> np.ndarray:
         win = max(3, int(sr / cutoff))
         kernel = np.ones(win, dtype=np.float32) / win
         return np.vstack([np.convolve(audio[:, c], kernel, mode="same") for c in range(audio.shape[1])]).T
+
+
+def _coerce_tuple(value) -> tuple:
+    if isinstance(value, tuple):
+        return value
+    if isinstance(value, list):
+        return tuple(value)
+    return value
+
+
+def _load_roformer_config(config_path: Path) -> dict:
+    import yaml
+
+    raw = yaml.load(config_path.read_text(encoding="utf-8"), Loader=yaml.FullLoader) or {}
+    for section in ("audio", "model", "training", "inference", "loss_multistft"):
+        if section not in raw:
+            raw[section] = {}
+    for key in ("multi_stft_resolutions_window_sizes",):
+        if key in raw["model"]:
+            raw["model"][key] = _coerce_tuple(raw["model"][key])
+    for key in ("instruments",):
+        if key in raw["training"]:
+            raw["training"][key] = list(raw["training"][key])
+    return raw
+
+
+def _roformer_code_root() -> Path:
+    root = ROFORMER_CODE_ROOT
+    if not root.exists():
+        raise RuntimeError(
+            f"Missing RoFormer code checkout at {root}. "
+            "Expected third_party/Music-Source-Separation-Training."
+        )
+    return root
+
+
+@contextmanager
+def _prepend_sys_path(path: Path):
+    path_s = str(path.resolve())
+    sys.path.insert(0, path_s)
+    try:
+        yield
+    finally:
+        try:
+            sys.path.remove(path_s)
+        except ValueError:
+            pass
+
+
+def _resolve_roformer_assets(local_dir: Path | None = None) -> tuple[Path, Path]:
+    local_dir = Path(local_dir or ROFORMER_LOCAL_DIR)
+    candidates = [
+        local_dir,
+        local_dir / ROFORMER_MODEL_SUBDIR,
+    ]
+    for base in candidates:
+        config_path = base / "config.yaml"
+        weights_path = base / "model.safetensors"
+        if config_path.exists() and weights_path.exists():
+            return config_path, weights_path
+    try:
+        from huggingface_hub import snapshot_download
+
+        endpoint = os.environ.get("HF_ENDPOINT") or "https://hf-mirror.com"
+        snapshot_download(
+            repo_id=ROFORMER_MODEL_ID,
+            local_dir=str(local_dir),
+            local_dir_use_symlinks=False,
+            allow_patterns=[f"{ROFORMER_MODEL_SUBDIR}/*"],
+            endpoint=endpoint,
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            "RoFormer weights are missing and automatic download failed. "
+            f"Expected files under {local_dir}. Set HF_ENDPOINT=https://hf-mirror.com and retry."
+        ) from exc
+    for base in candidates:
+        config_path = base / "config.yaml"
+        weights_path = base / "model.safetensors"
+        if config_path.exists() and weights_path.exists():
+            return config_path, weights_path
+    raise RuntimeError(f"RoFormer assets not found under {local_dir}")
+
+
+def _build_roformer_model(model_name: str, config_path: Path):
+    cfg = _load_roformer_config(config_path)
+    model_cfg = dict(cfg["model"])
+    with _prepend_sys_path(_roformer_code_root()):
+        if "mel_band" in model_name.lower():
+            from models.bs_roformer import MelBandRoformer
+
+            model = MelBandRoformer(**model_cfg)
+        else:
+            from models.bs_roformer import BSRoformer
+
+            model = BSRoformer(**model_cfg)
+    return model, cfg
+
+
+def _load_roformer_weights(model, weights_path: Path) -> None:
+    from safetensors.torch import load_file
+
+    state = load_file(str(weights_path), device="cpu")
+    if "state_dict" in state and isinstance(state["state_dict"], dict):
+        state = state["state_dict"]
+    if any(key.startswith("model.") for key in state):
+        state = {key.removeprefix("model."): value for key, value in state.items()}
+    missing, unexpected = model.load_state_dict(state, strict=False)
+    missing = [key for key in missing if not key.endswith("rotary_embed.freqs")]
+    if missing:
+        raise RuntimeError(f"RoFormer checkpoint is missing {len(missing)} parameters, first: {missing[:5]}")
+    if unexpected:
+        raise RuntimeError(f"RoFormer checkpoint has unexpected parameters, first: {unexpected[:5]}")
+
+
+def _get_overlap_window(chunk_size: int, fade_size: int) -> np.ndarray:
+    window = np.ones(chunk_size, dtype=np.float32)
+    if fade_size <= 0:
+        return window
+    fadein = np.linspace(0.0, 1.0, fade_size, dtype=np.float32)
+    fadeout = np.linspace(1.0, 0.0, fade_size, dtype=np.float32)
+    window[:fade_size] = fadein
+    window[-fade_size:] = fadeout
+    return window
+
+
+def _run_roformer_chunks(model, cfg: dict, audio: np.ndarray, device: str) -> dict[str, np.ndarray]:
+    import torch
+
+    instruments = list(cfg["training"].get("instruments", ("drums", "bass", "other", "vocals")))
+    chunk_size = int(cfg["audio"].get("chunk_size") or cfg["inference"].get("chunk_size") or len(audio))
+    num_overlap = max(1, int(cfg["inference"].get("num_overlap", 4)))
+    batch_size = max(1, int(cfg["inference"].get("batch_size", 1)))
+    use_amp = bool(cfg["training"].get("use_amp", True)) and device.startswith("cuda")
+    fade_size = chunk_size // 10
+    step = max(1, chunk_size // num_overlap)
+    border = max(0, chunk_size - step)
+    length_init = int(audio.shape[1])
+    mix = audio
+    if length_init > 2 * border and border > 0:
+        mix = np.pad(mix, ((0, 0), (border, border)), mode="reflect")
+    window = _get_overlap_window(chunk_size, fade_size)
+    num_sources = len(instruments)
+    result = np.zeros((num_sources, mix.shape[0], mix.shape[1]), dtype=np.float32)
+    counter = np.zeros_like(result)
+
+    starts = list(range(0, mix.shape[1], step))
+    for batch_start in range(0, len(starts), batch_size):
+        batch_items = []
+        batch_meta = []
+        current = starts[batch_start : batch_start + batch_size]
+        for start in current:
+            part = mix[:, start : start + chunk_size]
+            seg_len = part.shape[1]
+            if seg_len < chunk_size:
+                pad_mode = "reflect" if seg_len > chunk_size // 2 else "constant"
+                pad_width = chunk_size - seg_len
+                if pad_mode == "reflect" and seg_len <= 1:
+                    pad_mode = "constant"
+                part = np.pad(part, ((0, 0), (0, pad_width)), mode=pad_mode)
+            batch_items.append(part)
+            batch_meta.append((start, seg_len))
+        batch = torch.tensor(np.stack(batch_items, axis=0), dtype=torch.float32, device=device)
+        with torch.inference_mode():
+            if use_amp:
+                with torch.autocast(device_type="cuda", dtype=torch.float16):
+                    pred = model(batch)
+            else:
+                pred = model(batch)
+        pred_np = pred.detach().float().cpu().numpy()
+        for index, (start, seg_len) in enumerate(batch_meta):
+            local_window = window.copy()
+            if start == 0:
+                local_window[:fade_size] = 1.0
+            if start + chunk_size >= mix.shape[1]:
+                local_window[-fade_size:] = 1.0
+            result[..., start : start + seg_len] += pred_np[index, ..., :seg_len] * local_window[:seg_len]
+            counter[..., start : start + seg_len] += local_window[:seg_len]
+    estimated = result / np.maximum(counter, 1e-8)
+    if length_init > 2 * border and border > 0:
+        estimated = estimated[..., border:-border]
+    output = {}
+    for stem, data in zip(instruments, estimated):
+        output[stem] = data.T.astype(np.float32)
+    return output
+
+
+def _run_roformer_api(input_path: Path, output_dir: Path, model_name: str) -> dict:
+    import torch
+
+    config_path, weights_path = _resolve_roformer_assets()
+    model, cfg = _build_roformer_model(model_name, config_path)
+    _load_roformer_weights(model, weights_path)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model.to(device)
+    model.eval()
+
+    sample_rate = int(cfg["audio"].get("sample_rate", 44100))
+    audio, sr = read_audio(input_path, target_sr=sample_rate)
+    if audio.shape[1] == 1:
+        audio = np.repeat(audio, 2, axis=1)
+    mix = audio.T.astype(np.float32)
+    stems = _run_roformer_chunks(model, cfg, mix, device)
+    ordered = {}
+    for stem in STEMS:
+        data = stems.get(stem)
+        if data is None:
+            raise RuntimeError(f"RoFormer output missing stem: {stem}")
+        if np.max(np.abs(data)) > 0.98:
+            data = normalize_peak(data, 0.98)
+        write_audio(output_dir / f"{stem}.wav", data, sample_rate)
+        ordered[stem] = data
+    return {
+        "backend": "roformer_api",
+        "device": device,
+        "model_repo": ROFORMER_MODEL_ID,
+        "model_subdir": ROFORMER_MODEL_SUBDIR,
+        "weights_path": str(weights_path),
+        "config_path": str(config_path),
+        "sources": list(STEMS),
+        "sample_rate": sample_rate,
+    }
 
 
 def _run_demucs_api(input_path: Path, output_dir: Path, model_name: str) -> dict:
@@ -90,10 +317,38 @@ def _run_demucs_api(input_path: Path, output_dir: Path, model_name: str) -> dict
     }
 
 
-def separate_song(input_path: str | Path, output_dir: str | Path, model: str = "htdemucs_ft", sr: int = 44100) -> dict:
+def separate_song(input_path: str | Path, output_dir: str | Path, model: str = "mel_band_roformer_4stems_large", sr: int = 44100) -> dict:
     input_path = Path(input_path)
     output_dir = ensure_dir(output_dir)
     meta = {"input": str(input_path), "model": model, "status": "ok"}
+    roformer_requested = model.lower() in {
+        "roformer",
+        "roformer_4stem",
+        "mel_band_roformer",
+        "mel_band_roformer_4stems",
+        "mel_band_roformer_4stems_large",
+        "4stems_large",
+    }
+    if roformer_requested:
+        try:
+            meta.update(_run_roformer_api(input_path, output_dir, "mel_band_roformer_4stems_large"))
+            write_json(output_dir / "metadata.json", meta)
+            return meta
+        except Exception as exc:
+            meta["status"] = "fallback"
+            meta["failed_backend"] = "roformer_api"
+            meta["reason"] = str(exc)
+            if importlib.util.find_spec("demucs") is not None:
+                try:
+                    meta.update(_run_demucs_api(input_path, output_dir, "htdemucs_ft"))
+                    write_json(output_dir / "metadata.json", meta)
+                    return meta
+                except Exception as demucs_exc:
+                    meta["failed_backend_2"] = "demucs_api"
+                    meta["reason_2"] = str(demucs_exc)
+            meta.update(_fallback_stems(input_path, output_dir, sr))
+            write_json(output_dir / "metadata.json", meta)
+            return meta
     if importlib.util.find_spec("demucs") is not None:
         try:
             meta.update(_run_demucs_api(input_path, output_dir, model))

@@ -1,3 +1,12 @@
+roformer:
+  hf_model_id: "AEmotionStudio/roformer-models"
+  hf_endpoint: "https://hf-mirror.com"
+  model_subdir: "mel_band_roformer/4stems_large"
+  local_dir: "pretrained/roformer/mel_band_roformer/4stems_large"
+  model_name: "mel_band_roformer_4stems_large"
+  code_repo: "https://github.com/ZFTurbo/Music-Source-Separation-Training"
+  download_command: "HF_ENDPOINT=https://hf-mirror.com python -c \"from huggingface_hub import snapshot_download; snapshot_download(repo_id='AEmotionStudio/roformer-models', local_dir='pretrained/roformer', local_dir_use_symlinks=False, allow_patterns=['mel_band_roformer/4stems_large/*'])\""
+
 demucs:
   official_repo: "https://github.com/facebookresearch/demucs"
   model_name: "htdemucs_ft"

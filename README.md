@@ -17,7 +17,31 @@ Generated sessions and model artifacts are intentionally not tracked by Git.
 
 ```bash
 cd VocalBridgeFM_TF
-uv sync
+UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv sync
+```
+
+Install the default separation backend `mel_band_roformer_4stems_large`:
+
+```bash
+git clone --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training.git \
+  third_party/Music-Source-Separation-Training
+
+HF_ENDPOINT=https://hf-mirror.com \
+uv run python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='AEmotionStudio/roformer-models', local_dir='pretrained/roformer', local_dir_use_symlinks=False, allow_patterns=['mel_band_roformer/4stems_large/*'])"
+```
+
+Expected local layout:
+
+```text
+third_party/
+  Music-Source-Separation-Training/
+
+pretrained/
+  roformer/
+    mel_band_roformer/
+      4stems_large/
+        config.yaml
+        model.safetensors
 ```
 
 Run the full pipeline:
@@ -86,6 +110,15 @@ PY
 ## External Assets
 
 This repository does not include generated audio, pretrained model weights, or cloned third-party repositories.
+
+The default separation stage uses `mel_band_roformer_4stems_large` from `AEmotionStudio/roformer-models`. `scripts/01_separate.py` already defaults to this model, and the loader expects:
+
+```text
+third_party/Music-Source-Separation-Training/
+pretrained/roformer/mel_band_roformer/4stems_large/
+```
+
+If the RoFormer weights are missing, the code will try to download them automatically through `huggingface_hub`. To keep that path working in this environment, run commands with `HF_ENDPOINT=https://hf-mirror.com`.
 
 Expected local layout when using AnyAccomp:
 

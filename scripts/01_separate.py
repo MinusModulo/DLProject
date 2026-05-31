@@ -11,7 +11,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--session", required=True)
     p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--model", default="htdemucs_ft")
+    p.add_argument("--model", default="mel_band_roformer_4stems_large")
     args = p.parse_args()
     session = Path(args.session)
     for song in ("A", "B"):
