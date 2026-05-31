@@ -31,7 +31,6 @@ def main() -> None:
         "torch": torch_info,
         "demucs": has_module("demucs"),
         "basic_pitch": has_module("basic_pitch"),
-        "essentia": has_module("essentia"),
         "transformers": has_module("transformers"),
         "timm": has_module("timm"),
         "huggingface_hub": has_module("huggingface_hub"),

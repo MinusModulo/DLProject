@@ -10,7 +10,7 @@ import numpy as np
 from .audio_io import audio_stats, ensure_dir, read_audio, read_json, write_audio, write_json
 
 
-SUPPORTED_BACKENDS = ("beat_this", "beatnet", "essentia", "librosa")
+SUPPORTED_BACKENDS = ("beat_this", "beatnet", "librosa")
 
 
 def _module_available(name: str) -> bool:
@@ -192,27 +192,11 @@ def _extract_beatnet(audio_path: Path) -> tuple[list[float], float | None, dict[
     raise RuntimeError("beatnet adapter is not implemented in this environment")
 
 
-def _extract_essentia(audio_path: Path) -> tuple[list[float], float | None, dict[str, Any]]:
-    if not _module_available("essentia"):
-        raise ImportError("essentia is not installed")
-    try:
-        import essentia.standard as es
-
-        audio = es.MonoLoader(filename=str(audio_path), sampleRate=44100)()
-        rhythm = es.RhythmExtractor2013(method="multifeature")
-        bpm, beats, _confidence, _estimates, _intervals = rhythm(audio)
-        return [float(t) for t in beats], float(bpm), {"downbeats": None}
-    except Exception as exc:
-        raise RuntimeError(f"essentia beat extraction failed: {exc}") from exc
-
-
 def _run_backend(backend: str, audio_path: Path) -> tuple[list[float], float | None, dict[str, Any]]:
     if backend == "beat_this":
         return _extract_beat_this(audio_path)
     if backend == "beatnet":
         return _extract_beatnet(audio_path)
-    if backend == "essentia":
-        return _extract_essentia(audio_path)
     if backend == "librosa":
         return _extract_librosa(audio_path)
     raise ValueError(f"Unsupported beat backend: {backend}")
@@ -266,7 +250,7 @@ def _write_plot(audio_path: Path, out_png: Path, beat_times: list[float], downbe
         pass
 
 
-def extract_beat_grid(session_dir: str, song_id: str, backend_order=("beat_this", "beatnet", "essentia", "librosa")) -> dict:
+def extract_beat_grid(session_dir: str, song_id: str, backend_order=("beat_this", "beatnet", "librosa")) -> dict:
     session = Path(session_dir)
     out = ensure_dir(session / "beat")
     song = song_id.upper()

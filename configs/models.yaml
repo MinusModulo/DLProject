@@ -17,10 +17,6 @@ basic_pitch:
   official_repo: "https://github.com/spotify/basic-pitch"
   install: "pip install basic-pitch"
 
-essentia:
-  official_docs: "https://essentia.upf.edu/reference/std_PredominantPitchMelodia.html"
-  install: "pip install essentia"
-
 cue_detr:
   official_repo: "https://github.com/eth-disco/cue-detr"
   hf_model_id: "disco-eth/cue-detr"

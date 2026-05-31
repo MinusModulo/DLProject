@@ -11,7 +11,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--session", required=True)
     p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--backend", default="auto", choices=["beat_this", "beatnet", "essentia", "librosa", "auto"])
+    p.add_argument("--backend", default="auto", choices=["beat_this", "beatnet", "librosa", "auto"])
     args = p.parse_args()
 
     session = Path(args.session)

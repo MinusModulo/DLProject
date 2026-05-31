@@ -34,7 +34,6 @@ dependencies = [
 models = [
   "demucs",
   "basic-pitch",
-  "essentia",
   "transformers",
   "huggingface_hub",
   "laion-clap",

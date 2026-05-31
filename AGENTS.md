@@ -10,7 +10,6 @@ Do not train models in V1.
 Use pretrained neural models where possible:
 - Demucs / htdemucs_ft for source separation.
 - Basic Pitch for melody transcription.
-- Essentia PredominantPitchMelodia as fallback.
 - CUE-DETR / disco-eth/cue-detr for cue candidates if available.
 - AnyAccomp / amphion/anyaccomp for accompaniment generation.
 - JASCO / AudioCraft as optional backup.
