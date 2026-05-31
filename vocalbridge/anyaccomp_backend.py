@@ -70,6 +70,21 @@ def _ensure_anyaccomp_import(root: Path) -> None:
     root_s = str(root)
     if root_s not in sys.path:
         sys.path.insert(0, root_s)
+    # RoFormer and AnyAccomp both expose top-level `models` and `utils`
+    # packages. Clear foreign modules before importing AnyAccomp so the
+    # pipeline does not reuse the RoFormer package tree by accident.
+    for prefix in ("models", "utils"):
+        for name, module in list(sys.modules.items()):
+            if name != prefix and not name.startswith(f"{prefix}."):
+                continue
+            module_file = getattr(module, "__file__", "") or ""
+            if module_file:
+                try:
+                    if Path(module_file).resolve().is_relative_to(root):
+                        continue
+                except Exception:
+                    pass
+            sys.modules.pop(name, None)
 
 
 def _ensure_pretrained_layout(root: Path) -> Path:
