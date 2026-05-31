@@ -15,6 +15,55 @@ def _energy(path: Path, start: float, end: float) -> float:
     return float(np.sqrt(np.mean(seg[:, 0] ** 2))) if len(seg) else 0.0
 
 
+def _source_audio_for_energy(session_dir: Path, song: str) -> Path:
+    instrumental = session_dir / "beat" / f"{song}_instrumental_for_beat.wav"
+    if instrumental.exists():
+        return instrumental
+    normalized = session_dir / "input" / f"{song}_normalized.wav"
+    if normalized.exists():
+        return normalized
+    return cleaned_vocal_path(session_dir, song)
+
+
+def _rms_series(path: Path, hop_s: float = 0.25) -> tuple[np.ndarray, np.ndarray]:
+    audio, sr = read_audio(path, mono=True)
+    mono = audio[:, 0]
+    hop = max(1, int(sr * hop_s))
+    vals = [float(np.sqrt(np.mean(mono[i : i + hop] ** 2))) for i in range(0, len(mono), hop)]
+    times = np.arange(len(vals), dtype=np.float32) * hop_s
+    return times, np.asarray(vals, dtype=np.float32)
+
+
+def _window_mean(times: np.ndarray, values: np.ndarray, start: float, end: float) -> float:
+    if len(values) == 0:
+        return 0.0
+    mask = (times >= start) & (times <= end)
+    if not np.any(mask):
+        return float(np.interp((start + end) * 0.5, times, values))
+    return float(np.mean(values[mask]))
+
+
+def _energy_metrics(session_dir: Path, song: str, cuts: list[dict], role: str, edge_seconds: float = 4.0) -> dict[str, dict]:
+    path = _source_audio_for_energy(session_dir, song)
+    times, rms = _rms_series(path)
+    lo, hi = np.percentile(rms, [20, 85]) if len(rms) else (0.0, 1.0)
+
+    def rel(start: float, end: float) -> float:
+        raw = _window_mean(times, rms, start, end)
+        return float(np.clip((raw - lo) / max(float(hi - lo), 1e-8), 0.0, 1.0))
+
+    out = {}
+    for cut in cuts:
+        t = float(cut["cut_time"])
+        if role == "A_out":
+            edge = rel(max(0.0, t - edge_seconds), t)
+        else:
+            edge = rel(t, t + edge_seconds)
+        phrase = rel(float(cut["phrase_start"]), float(cut["phrase_end"]))
+        out[cut["id"]] = {"edge_energy_level": edge, "phrase_energy_level": phrase, "energy_source": str(path)}
+    return out
+
+
 def _mean_pitch(notes: list[dict], start: float, end: float) -> float | None:
     vals = [float(n["pitch"]) for n in notes if float(n.get("end", 0)) >= start and float(n.get("start", 0)) <= end]
     return float(np.mean(vals)) if vals else None
@@ -58,7 +107,31 @@ def _tempo_alignment(bpm_a: float, bpm_b: float) -> dict:
     return best or {"score": 0.0, "b_multiplier": 1.0, "transition_bpm": bpm_a or 120.0, "stretch_ratio_B": 1.0, "relative_diff": 1.0}
 
 
-def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
+def _label_hint(label: str) -> float:
+    text = str(label or "").lower()
+    high = ("chorus", "hook", "drop", "refrain", "サビ")
+    low = ("intro", "verse", "bridge", "break", "outro", "pre", "a", "b")
+    if any(key in text for key in high):
+        return 1.0
+    if any(key in text for key in low):
+        return 0.25
+    return 0.5
+
+
+def _energy_flow_score(a_level: float, b_level: float, mode: str) -> float:
+    low_to_high = (1.0 - a_level) * b_level
+    low_to_low = (1.0 - a_level) * (1.0 - b_level)
+    balanced = 1.0 - abs(a_level - b_level)
+    if mode == "low_to_high":
+        return float(low_to_high)
+    if mode == "low_to_low":
+        return float(low_to_low)
+    if mode == "balanced":
+        return float(balanced)
+    return float(max(low_to_high, 0.85 * low_to_low, 0.55 * balanced))
+
+
+def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compatibility", gap_beats: int | None = None) -> dict:
     session_dir = Path(session_dir)
     out = ensure_dir(session_dir / "phrase_pairs")
     a_cuts = [c for c in read_json(session_dir / "cut" / "A_selected_cuts.json", {}).get("candidates", []) if c.get("status") == "accepted"]
@@ -71,6 +144,9 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
     bpm_b = float(b_beats.get("bpm") or 120.0)
     rows = []
     tempo_info = _tempo_alignment(bpm_a, bpm_b)
+    a_energy = _energy_metrics(session_dir, "A", a_cuts, "A_out")
+    b_energy = _energy_metrics(session_dir, "B", b_cuts, "B_in")
+    recommended_gap_beats = int(gap_beats) if gap_beats is not None else 4
     for a in a_cuts:
         for b in b_cuts:
             beat = max(0.0, 1.0 - (a.get("distance_to_nearest_beat", 999.0) + b.get("distance_to_nearest_beat", 999.0)) / 1.0)
@@ -84,7 +160,14 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
             vocal_boundary = (float(a.get("score", 0.0)) + float(b.get("score", 0.0))) * 0.5
             key = _chroma_score(session_dir, a, b)
             embedding = 0.5
-            score = 0.18 * beat + 0.16 * tempo + 0.12 * key + 0.16 * melody + 0.14 * energy + 0.22 * vocal_boundary + 0.02 * embedding
+            a_level = float(a_energy.get(a["id"], {}).get("edge_energy_level", 0.5))
+            b_level = float(b_energy.get(b["id"], {}).get("edge_energy_level", 0.5))
+            flow = _energy_flow_score(a_level, b_level, mode)
+            label_flow = 1.0 - abs(_label_hint(a.get("structure_label", "")) - _label_hint(b.get("structure_label", "")))
+            if mode == "compatibility":
+                score = 0.18 * beat + 0.16 * tempo + 0.12 * key + 0.16 * melody + 0.14 * energy + 0.22 * vocal_boundary + 0.02 * embedding
+            else:
+                score = 0.14 * beat + 0.14 * tempo + 0.12 * key + 0.12 * melody + 0.26 * flow + 0.12 * vocal_boundary + 0.08 * energy + 0.02 * label_flow
             pair = {
                 "pair_id": f"pair_{len(rows):03d}",
                 "A_cut_id": a["id"],
@@ -100,9 +183,15 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
                     "energy": float(energy),
                     "vocal_boundary": float(vocal_boundary),
                     "embedding": float(embedding),
+                    "energy_flow": float(flow),
+                    "A_edge_energy": a_level,
+                    "B_edge_energy": b_level,
+                    "label_flow": float(label_flow),
                 },
+                "score_mode": mode,
                 "tempo_alignment": tempo_info,
-                "recommended_gap_bars": 1,
+                "recommended_gap_bars": float(recommended_gap_beats) / 4.0,
+                "recommended_gap_beats": recommended_gap_beats,
                 "recommended_transition_bpm": float(tempo_info["transition_bpm"]),
                 "recommended_stretch_ratio_B": float(tempo_info["stretch_ratio_B"]),
                 "recommended_pitch_shift_B": 0,
@@ -111,7 +200,27 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
     rows = sorted(rows, key=lambda r: r["score"], reverse=True)
     selected = rows[:top_k]
     with (out / "cut_pair_scores.csv").open("w", newline="", encoding="utf-8") as fh:
-        fieldnames = ["pair_id", "A_cut_id", "B_cut_id", "score", "beat", "tempo", "key", "melody", "energy", "vocal_boundary", "embedding", "recommended_gap_bars", "recommended_stretch_ratio_B", "recommended_pitch_shift_B"]
+        fieldnames = [
+            "pair_id",
+            "A_cut_id",
+            "B_cut_id",
+            "score",
+            "beat",
+            "tempo",
+            "key",
+            "melody",
+            "energy",
+            "vocal_boundary",
+            "embedding",
+            "energy_flow",
+            "A_edge_energy",
+            "B_edge_energy",
+            "label_flow",
+            "recommended_gap_beats",
+            "recommended_gap_bars",
+            "recommended_stretch_ratio_B",
+            "recommended_pitch_shift_B",
+        ]
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -122,6 +231,7 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5) -> dict:
                     "B_cut_id": row["B_cut_id"],
                     "score": row["score"],
                     **row["breakdown"],
+                    "recommended_gap_beats": row["recommended_gap_beats"],
                     "recommended_gap_bars": row["recommended_gap_bars"],
                     "recommended_stretch_ratio_B": row["recommended_stretch_ratio_B"],
                     "recommended_pitch_shift_B": row["recommended_pitch_shift_B"],

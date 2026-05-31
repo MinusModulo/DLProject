@@ -4,7 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
-from .audio_io import convert_audio, ensure_dir, export_mp3, read_audio, write_audio, write_json
+from .audio_io import convert_audio, ensure_dir, export_mp3, load_config, read_audio, write_audio, write_json
 from .beat_grid import beat_grid_qa, extract_beat_grid
 from .candidate_generation import generate_accompaniments
 from .melody import extract_melody, melody_qa
@@ -13,6 +13,7 @@ from .mix_master import mix_candidates
 from .pairwise_cut_scorer import score_cut_pairs
 from .ranker import rank_candidates
 from .separation import separate_song, separation_qa
+from .structure_cut_selector import select_session_structure_cutpoints
 from .vocal_cleanup import cleaned_vocal_path, cleanup_session_vocals
 from .vocal_cut_selector import select_session_vocal_cutpoints
 from .vocal_stitch import stitch_vocals
@@ -27,9 +28,45 @@ def prepare_inputs(song_a: str | Path, song_b: str | Path, session_dir: str | Pa
         write_audio(inp / f"{song}_normalized.wav", audio, got_sr)
 
 
-def run_pipeline(song_a: str | Path, song_b: str | Path, session_dir: str | Path, samples_per_vocal: int = 4, backend: str = "anyaccomp") -> dict:
+def run_pipeline(
+    song_a: str | Path,
+    song_b: str | Path,
+    session_dir: str | Path,
+    samples_per_vocal: int = 4,
+    backend: str = "anyaccomp",
+    config_path: str | Path = "configs/default.yaml",
+    cut_selector: str | None = None,
+    transition_score: str | None = None,
+    gap_beats: int | None = None,
+    top_k: int | None = None,
+    structure_model: str | None = None,
+    structure_cache: str | Path | None = None,
+    device: str | None = None,
+) -> dict:
     session_dir = ensure_dir(session_dir)
-    write_json(session_dir / "run_metadata.json", {"started_at": time.time(), "song_a": str(song_a), "song_b": str(song_b)})
+    cfg = load_config(config_path)
+    cut_cfg = cfg.get("cut_selection", {})
+    score_cfg = cfg.get("transition_scoring", {})
+    structure_cfg = cfg.get("structure", {})
+    cut_selector = cut_selector or cut_cfg.get("selector", "beat")
+    transition_score = transition_score or score_cfg.get("mode", "compatibility")
+    gap_beats = gap_beats if gap_beats is not None else score_cfg.get("gap_beats")
+    top_k = int(top_k if top_k is not None else score_cfg.get("top_k", cfg.get("session", {}).get("candidate_limit", 5)))
+    structure_model = structure_model or structure_cfg.get("model", "harmonix-all")
+    structure_cache = structure_cache or structure_cfg.get("cache_dir")
+    write_json(
+        session_dir / "run_metadata.json",
+        {
+            "started_at": time.time(),
+            "song_a": str(song_a),
+            "song_b": str(song_b),
+            "config_path": str(config_path),
+            "cut_selector": cut_selector,
+            "transition_score": transition_score,
+            "gap_beats": gap_beats,
+            "top_k": top_k,
+        },
+    )
     prepare_inputs(song_a, song_b, session_dir)
     for song in ("A", "B"):
         separate_song(session_dir / "input" / f"{song}_normalized.wav", session_dir / "separation" / song)
@@ -40,9 +77,22 @@ def run_pipeline(song_a: str | Path, song_b: str | Path, session_dir: str | Path
     melody_qa(session_dir)
     beat_summaries = [extract_beat_grid(session_dir, song) for song in ("A", "B")]
     beat_grid_qa(session_dir, beat_summaries)
-    propose_session_music_boundaries(session_dir)
-    select_session_vocal_cutpoints(session_dir)
-    score_cut_pairs(session_dir)
+    if cut_selector == "structure":
+        select_session_structure_cutpoints(
+            session_dir,
+            model_name=structure_model,
+            cache_dir=structure_cache,
+            device=device,
+            max_candidates=int(structure_cfg.get("max_candidates", 64)),
+            min_phrase_seconds=float(structure_cfg.get("min_phrase_seconds", 4.0)),
+            max_phrase_seconds=float(structure_cfg.get("max_phrase_seconds", 16.0)),
+        )
+    elif cut_selector == "beat":
+        propose_session_music_boundaries(session_dir)
+        select_session_vocal_cutpoints(session_dir)
+    else:
+        raise ValueError(f"Unknown cut_selector: {cut_selector}")
+    score_cut_pairs(session_dir, top_k=top_k, mode=transition_score, gap_beats=gap_beats)
     stitch_vocals(session_dir)
     generate_accompaniments(session_dir, backend=backend, samples_per_vocal=samples_per_vocal)
     mix_candidates(session_dir)

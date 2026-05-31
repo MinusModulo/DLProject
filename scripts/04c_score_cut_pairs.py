@@ -11,8 +11,10 @@ def main() -> None:
     p.add_argument("--session", required=True)
     p.add_argument("--config", default="configs/default.yaml")
     p.add_argument("--top-k", type=int, default=5)
+    p.add_argument("--mode", default="compatibility", choices=["compatibility", "energy_flow", "low_to_high", "low_to_low", "balanced"])
+    p.add_argument("--gap-beats", type=int, default=None)
     args = p.parse_args()
-    score_cut_pairs(args.session, top_k=args.top_k)
+    score_cut_pairs(args.session, top_k=args.top_k, mode=args.mode, gap_beats=args.gap_beats)
 
 
 if __name__ == "__main__":

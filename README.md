@@ -55,6 +55,21 @@ uv run python scripts/run_full_pipeline.py \
   --backend anyaccomp
 ```
 
+Run the structure-aware transition path:
+
+```bash
+uv run python scripts/run_full_pipeline.py \
+  --song-a /path/to/song_a.mp3 \
+  --song-b /path/to/song_b.mp3 \
+  --session outputs/sessions/structure_demo \
+  --cut-selector structure \
+  --transition-score energy_flow \
+  --gap-beats 1 \
+  --top-k 20 \
+  --backend anyaccomp \
+  --samples-per-vocal 1
+```
+
 The final export is written under:
 
 ```text
@@ -78,8 +93,8 @@ uv run python scripts/06_generate_accompaniment.py \
 02_extract_melody.py
 03a_extract_beat_grid.py
 03b_propose_music_boundaries.py
-03c_select_vocal_cutpoints.py
-04c_score_cut_pairs.py
+03c_select_vocal_cutpoints.py  # beat or structure selector
+04c_score_cut_pairs.py         # compatibility or energy-flow scoring
 05_stitch_vocals.py
 06_generate_accompaniment.py
 07_mix_candidates.py
@@ -94,6 +109,25 @@ uv run python scripts/03a_extract_beat_grid.py --session outputs/sessions/<sessi
 uv run python scripts/03b_propose_music_boundaries.py --session outputs/sessions/<session_id>
 uv run python scripts/03c_select_vocal_cutpoints.py --session outputs/sessions/<session_id>
 uv run python scripts/04c_score_cut_pairs.py --session outputs/sessions/<session_id>
+uv run python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
+```
+
+Structure-aware cut-selection smoke test:
+
+```bash
+uv run python scripts/03c_select_vocal_cutpoints.py \
+  --session outputs/sessions/<session_id> \
+  --selector structure \
+  --structure-cache models/allinone \
+  --device cuda \
+  --max-candidates 64
+
+uv run python scripts/04c_score_cut_pairs.py \
+  --session outputs/sessions/<session_id> \
+  --mode energy_flow \
+  --gap-beats 1 \
+  --top-k 20
+
 uv run python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
 ```
 
@@ -128,7 +162,70 @@ third_party/
     pretrained/
 ```
 
+Expected local layout when using structure-aware cut selection:
+
+```text
+models/
+  allinone/
+    models--taejunkim--allinone/
+```
+
+Install the structure-analysis packages:
+
+```bash
+uv run pip install allin1 beat-this
+```
+
+Download the All-In-One structure model cache:
+
+```bash
+HF_ENDPOINT=https://hf-mirror.com \
+uv run python - <<'PY'
+from huggingface_hub import snapshot_download
+snapshot_download(
+    repo_id="taejunkim/allinone",
+    local_dir="models/allinone",
+    local_dir_use_symlinks=False,
+)
+PY
+```
+
+`beat-this` is optional for the current full pipeline because `03a_extract_beat_grid.py` falls back to Essentia/librosa when needed. If you want the BeatThis checkpoint locally for experiments:
+
+```bash
+mkdir -p models/beat_this
+uv run python - <<'PY'
+import torch
+torch.hub.load_state_dict_from_url(
+    "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt",
+    model_dir="models/beat_this",
+    file_name="beat_this-final0.ckpt",
+)
+PY
+```
+
 If AnyAccomp is not available, the code can still run fallback/demo generation paths where supported, but those outputs are marked as fallback in metadata.
+
+## Structure-Aware Cut Selection
+
+The default `beat` selector is still available. The new `structure` selector plugs into the same pipeline and writes the same `cut/A_selected_cuts.json` and `cut/B_selected_cuts.json` files expected by later stages.
+
+The `structure` selector does the following:
+
+- uses All-In-One on separated stems to detect musical sections;
+- uses vocal energy to move raw section boundaries away from active singing;
+- keeps beat distance as a score term without forcing every cut onto a downbeat;
+- emits many valid section candidates so pair scoring can compare all combinations.
+
+`04c_score_cut_pairs.py --mode energy_flow` treats labels as weak hints only. The main score uses edge energy, chroma/key compatibility, tempo compatibility, melody proximity, boundary quality, and the requested energy flow. For medley transitions, `--mode low_to_high` or `--mode low_to_low` is often more natural than direct chorus-to-chorus matching.
+
+The gap length is controlled in beats:
+
+```bash
+--gap-beats 1   # one beat of empty bridge between stitched vocal phrases
+--gap-beats 2   # two beats
+--gap-beats 4   # one 4/4 bar
+```
 
 ## AnyAccomp Editing Experiments
 
@@ -152,7 +249,6 @@ Open the printed local URL, upload two songs, and run the pipeline.
 
 ## TODO
 
-1. Add reasonable cut point selector.
-2. Improve SDEdit / ILVR / prompt editing for consistency with original song.
+1. Improve SDEdit / ILVR / prompt editing for consistency with original song.
+2. Add a better learned transition-quality ranker after more listening data is available.
 3. Optional: use ACE-Step or A2SB for finetuning the final mix.
-# DLProject

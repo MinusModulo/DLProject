@@ -47,10 +47,14 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
         cand = ensure_dir(session_dir / "candidates" / f"cand_{idx:03d}")
         a = pair["A_cut"]
         b = pair["B_cut"]
-        gap_bars = int(pair.get("recommended_gap_bars", 1))
         transition_bpm = float(pair.get("recommended_transition_bpm") or bpm_a or 120.0)
         beat_seconds = 60.0 / max(transition_bpm, 1e-6)
-        gap_seconds = gap_bars * 4 * beat_seconds
+        if "recommended_gap_beats" in pair:
+            gap_beats = max(0, int(pair.get("recommended_gap_beats", 4)))
+        else:
+            gap_beats = max(0, int(round(float(pair.get("recommended_gap_bars", 1)) * 4)))
+        gap_bars = gap_beats / 4.0
+        gap_seconds = gap_beats * beat_seconds
         a_seg = fade(cut_audio(a_audio, sr, a["phrase_start"], a["cut_time"]), sr)
         b_seg = fade(cut_audio(b_audio, sr, b["cut_time"], b["phrase_end"]), sr)
         channels = a_audio.shape[1]
@@ -69,6 +73,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
             "transition_bpm": transition_bpm,
             "tempo_alignment": pair.get("tempo_alignment", {}),
             "gap_bars": gap_bars,
+            "gap_beats": gap_beats,
             "gap_seconds": gap_seconds,
             "beat_seconds": beat_seconds,
             "A_beat_backend": a_beats.get("backend"),
@@ -93,6 +98,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
                 "B_phrase": {"start": b["cut_time"], "end": b["phrase_end"], "phrase_content": b.get("phrase_content", {})},
                 "distance_to_beat": {"A": a.get("distance_to_nearest_beat"), "B": b.get("distance_to_nearest_beat")},
                 "gap_bars": gap_bars,
+                "gap_beats": gap_beats,
                 "gap_seconds": gap_seconds,
                 "beat_aligned": True,
                 "target_bpm": transition_bpm,
