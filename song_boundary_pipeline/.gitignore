@@ -1,0 +1,8 @@
+data/
+cache/
+runs/
+__pycache__/
+*.py[cod]
+*.pt
+*.pth
+*.ckpt
