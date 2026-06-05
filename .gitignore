@@ -11,6 +11,7 @@ htmlcov/
 
 # Environments and local config
 .venv/
+.run_venv/
 venv/
 env/
 .env

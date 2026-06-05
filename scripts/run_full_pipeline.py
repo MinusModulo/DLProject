@@ -14,7 +14,7 @@ def main() -> None:
     p.add_argument("--song-b", default=str(Path.home() / "Downloads" / "md.mp3"))
     p.add_argument("--session", default="")
     p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--backend", default="anyaccomp", choices=["anyaccomp", "jasco", "fallback"])
+    p.add_argument("--backend", default="anyaccomp", choices=["anyaccomp"])
     p.add_argument("--samples-per-vocal", type=int, default=4)
     p.add_argument("--cut-selector", default=None, choices=["beat", "structure"])
     p.add_argument("--transition-score", default=None, choices=["compatibility", "energy_flow", "low_to_high", "low_to_low", "balanced"])
@@ -23,6 +23,7 @@ def main() -> None:
     p.add_argument("--structure-model", default=None)
     p.add_argument("--structure-cache", default=None)
     p.add_argument("--device", default=None)
+    p.add_argument("--separation-model", default=None)
     args = p.parse_args()
     session = args.session or f"outputs/sessions/demo_{time.strftime('%Y%m%d_%H%M%S')}"
     best = run_pipeline(
@@ -39,6 +40,7 @@ def main() -> None:
         structure_model=args.structure_model,
         structure_cache=args.structure_cache,
         device=args.device,
+        separation_model=args.separation_model,
     )
     print(f"session: {session}")
     print(f"best: {best}")

@@ -115,12 +115,12 @@ def _copy_candidate_inputs(src: Path, dst: Path) -> None:
             shutil.copy2(src_path, dst / name)
 
 
-def _read_bpm(session_dir: Path, fallback: float = 120.0) -> float:
+def _read_bpm(session_dir: Path, default: float = 120.0) -> float:
     beat = read_json(session_dir / "beat" / "A_beats.json", {})
     try:
-        return float(beat.get("bpm", fallback))
+        return float(beat.get("bpm", default))
     except Exception:
-        return fallback
+        return default
 
 
 def _read_a_middle_beat_offset(session_dir: Path, source_candidate: Path, left_prompt_seconds: float, bpm: float) -> float:
@@ -162,7 +162,6 @@ def main() -> None:
     p.add_argument("--rhythm-tempo-mode", default="original", choices=["original", "half"])
     p.add_argument("--rhythm-pattern", default="0,1,2,3")
     p.add_argument("--bar-offset-seconds", type=float, default=None)
-    p.add_argument("--no-fallback", action="store_true")
     p.add_argument("--normalize-guidance", action="store_true", help="force eta-normalized guidance for all non-baseline variants")
     args = p.parse_args()
 
@@ -210,7 +209,6 @@ def main() -> None:
                 device=args.device,
                 n_timesteps=args.n_timesteps,
                 cfg=args.cfg_scale,
-                fallback_on_error=not args.no_fallback,
                 edit_modes=variant["edit_modes"],
                 ilvr_lambda_max=0.08,
                 ilvr_lambda_min=0.01,

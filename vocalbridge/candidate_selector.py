@@ -30,8 +30,8 @@ def select_candidates(
 ) -> dict[str, Any]:
     """Select generated candidates without changing the main pipeline.
 
-    `strategy="first"` is the required conservative fallback: use the first
-    mixed sample found. `strategy="composite"` ranks rows from bridge metrics.
+    `strategy="first"` uses the first mixed sample found.
+    `strategy="composite"` ranks rows from bridge metrics.
     Future selectors can plug into this API without touching generation.
     """
 

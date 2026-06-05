@@ -31,23 +31,6 @@ from .anyaccomp_edit import (
 )
 
 
-def generate_fallback_accompaniment(vocal_path: str | Path, out_wav: str | Path, seed: int = 0) -> dict:
-    audio, sr = read_audio(vocal_path)
-    n = len(audio)
-    t = np.arange(n, dtype=np.float32) / sr
-    rng = np.random.default_rng(seed)
-    root = 55.0 * (2 ** ((seed % 5) / 12))
-    bass = 0.13 * np.sin(2 * np.pi * root * t)[:, None]
-    pad = 0.06 * np.sin(2 * np.pi * root * 2 * t)[:, None] + 0.04 * np.sin(2 * np.pi * root * 3 * t)[:, None]
-    beat = ((np.sin(2 * np.pi * 2.0 * t) > 0.96).astype(np.float32) * 0.10)[:, None]
-    noise = rng.normal(0, 0.015, size=(n, 1)).astype(np.float32) * beat
-    accomp = bass + pad + noise
-    if audio.shape[1] > 1:
-        accomp = np.repeat(accomp, audio.shape[1], axis=1)
-    write_audio(out_wav, normalize_peak(accomp, 0.75), sr)
-    return {"backend": "fallback_synth", "seed": seed, "status": "ok", "note": "AnyAccomp not executed; generated deterministic DSP accompaniment."}
-
-
 _PIPELINE_CACHE: dict[tuple[str, str], object] = {}
 
 
@@ -74,7 +57,7 @@ def _session_dir_for_sample(sample_dir: Path) -> Path:
     for path in [sample_dir, *sample_dir.parents]:
         if (path / "separation" / "A").exists() and (path / "separation" / "B").exists():
             return path
-    # Backward-compatible fallback for the standard candidates/cand_x/sample_y layout.
+    # Backward-compatible path resolution for the standard candidates/cand_x/sample_y layout.
     return sample_dir.parent.parent.parent
 
 
@@ -739,7 +722,6 @@ def generate_anyaccomp(
     device: str = "cuda",
     n_timesteps: int = 50,
     cfg: float = 3.0,
-    fallback_on_error: bool = True,
     edit_modes: list[str] | None = None,
     sdedit_t_starts: list[float] | None = None,
     repaint_m_min: float = 0.15,
@@ -867,11 +849,8 @@ def generate_anyaccomp(
             )
             log_path.write_text("AnyAccomp edit-mode accompaniment generated successfully.\n", encoding="utf-8")
     except Exception as exc:
-        if not fallback_on_error:
-            write_json(sample_dir / "generation_config.json", {"backend": "anyaccomp", "status": "failed", "reason": str(exc)})
-            raise
-        meta = generate_fallback_accompaniment(vocal_path, out_wav, seed)
-        meta.update({"status": "fallback", "failed_backend": "anyaccomp", "reason": str(exc), "anyaccomp_root": str(root)})
-        log_path.write_text(f"AnyAccomp failed; fallback accompaniment used.\nReason: {exc}\n", encoding="utf-8")
+        write_json(sample_dir / "generation_config.json", {"backend": "anyaccomp", "status": "failed", "reason": str(exc)})
+        log_path.write_text(f"AnyAccomp failed.\nReason: {exc}\n", encoding="utf-8")
+        raise RuntimeError(f"AnyAccomp generation failed: {exc}") from exc
     write_json(sample_dir / "generation_config.json", meta)
     return meta

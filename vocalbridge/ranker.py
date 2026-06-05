@@ -35,7 +35,17 @@ def rank_candidates(session_dir: str | Path) -> dict:
         writer = csv.DictWriter(fh, fieldnames=["candidate", "path", "score", "pair_score", "clipping_penalty", "loudness", "gap_fill_score"])
         writer.writeheader()
         writer.writerows(rows)
-    best = rows[0] if rows else {"path": "", "score": -999.0}
-    best_payload = {"best_candidate_path": best.get("path", ""), "score": best.get("score", -999.0), "breakdown": best}
+    if not rows:
+        best_payload = {
+            "status": "failed",
+            "reason": "no_mixed_candidates",
+            "best_candidate_path": "",
+            "score": None,
+            "breakdown": {},
+        }
+        write_json(out / "best_candidate.json", best_payload)
+        raise RuntimeError(f"No mixed candidate files found under {session_dir / 'candidates'}")
+    best = rows[0]
+    best_payload = {"status": "ok", "best_candidate_path": best.get("path", ""), "score": best.get("score"), "breakdown": best}
     write_json(out / "best_candidate.json", best_payload)
     return best_payload

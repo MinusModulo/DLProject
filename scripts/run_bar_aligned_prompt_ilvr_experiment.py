@@ -295,7 +295,6 @@ def main() -> None:
     p.add_argument("--n-timesteps", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cfg-scale", type=float, default=3.0)
-    p.add_argument("--no-fallback", action="store_true")
     args = p.parse_args()
 
     session_dir = Path(args.session)
@@ -337,7 +336,6 @@ def main() -> None:
                 device=args.device,
                 n_timesteps=args.n_timesteps,
                 cfg=args.cfg_scale,
-                fallback_on_error=not args.no_fallback,
                 edit_modes=preset["edit_modes"],
                 ilvr_lambda_max=preset["lambda_max"],
                 ilvr_lambda_min=preset["lambda_min"],

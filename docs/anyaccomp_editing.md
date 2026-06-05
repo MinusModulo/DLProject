@@ -161,7 +161,7 @@ make edit outputs collapse or sound blank.
 Vanilla AnyAccomp:
 
 ```bash
-uv run python scripts/06_generate_accompaniment.py \
+python scripts/06_generate_accompaniment.py \
   --session outputs/sessions/<session_id> \
   --backend anyaccomp \
   --samples-per-vocal 1
@@ -170,7 +170,7 @@ uv run python scripts/06_generate_accompaniment.py \
 Prompt-only ablation, no ILVR:
 
 ```bash
-uv run python scripts/06_generate_accompaniment.py \
+python scripts/06_generate_accompaniment.py \
   --session outputs/sessions/<session_id> \
   --backend anyaccomp \
   --samples-per-vocal 1 \
@@ -182,7 +182,7 @@ uv run python scripts/06_generate_accompaniment.py \
 Recommended ILVR light setting:
 
 ```bash
-uv run python scripts/06_generate_accompaniment.py \
+python scripts/06_generate_accompaniment.py \
   --session outputs/sessions/<session_id> \
   --backend anyaccomp \
   --samples-per-vocal 1 \
@@ -200,7 +200,7 @@ uv run python scripts/06_generate_accompaniment.py \
 SDEdit sweep:
 
 ```bash
-uv run python scripts/06_generate_accompaniment.py \
+python scripts/06_generate_accompaniment.py \
   --session outputs/sessions/<session_id> \
   --backend anyaccomp \
   --samples-per-vocal 1 \
@@ -311,7 +311,7 @@ middle section and the full-song crossfade.
 Syntax check:
 
 ```bash
-uv run python -m py_compile \
+python -m py_compile \
   vocalbridge/anyaccomp_edit.py \
   vocalbridge/anyaccomp_backend.py \
   vocalbridge/candidate_generation.py \
@@ -321,7 +321,7 @@ uv run python -m py_compile \
 Minimal tensor smoke:
 
 ```bash
-uv run python - <<'PY'
+python - <<'PY'
 import torch
 from vocalbridge.anyaccomp_edit import split_edge_prompts, reverse_diffusion_edit
 

@@ -4,11 +4,15 @@ from pathlib import Path
 
 from .anyaccomp_backend import generate_anyaccomp
 from .audio_io import ensure_dir, write_json
-from .jasco_backend import generate_jasco
 
 
-def generate_accompaniments(session_dir: str | Path, backend: str = "anyaccomp", samples_per_vocal: int = 4) -> list[Path]:
-    return generate_accompaniments_with_options(session_dir, backend=backend, samples_per_vocal=samples_per_vocal)
+def generate_accompaniments(
+    session_dir: str | Path,
+    backend: str = "anyaccomp",
+    samples_per_vocal: int = 4,
+    **kwargs,
+) -> list[Path]:
+    return generate_accompaniments_with_options(session_dir, backend=backend, samples_per_vocal=samples_per_vocal, **kwargs)
 
 
 def generate_accompaniments_with_options(
@@ -19,7 +23,6 @@ def generate_accompaniments_with_options(
     device: str = "cuda",
     n_timesteps: int = 50,
     cfg: float = 3.0,
-    fallback_on_error: bool = True,
     edit_modes: list[str] | None = None,
     sdedit_t_starts: list[float] | None = None,
     repaint_m_min: float = 0.15,
@@ -77,66 +80,64 @@ def generate_accompaniments_with_options(
             continue
         for i in range(samples_per_vocal):
             sample = ensure_dir(cand / f"sample_{i:02d}")
-            if backend == "jasco":
-                meta = generate_jasco(vocal, sample, seed=i)
-            else:
-                meta = generate_anyaccomp(
-                    vocal,
-                    sample,
-                    seed=i,
-                    anyaccomp_root=anyaccomp_root,
-                    device=device,
-                    n_timesteps=n_timesteps,
-                    cfg=cfg,
-                    fallback_on_error=fallback_on_error,
-                    edit_modes=edit_modes,
-                    sdedit_t_starts=sdedit_t_starts,
-                    repaint_m_min=repaint_m_min,
-                    repaint_alpha=repaint_alpha,
-                    apply_pull_until_ratio=apply_pull_until_ratio,
-                    repaint_decay_rate=repaint_decay_rate,
-                    ilvr_lambda_max=ilvr_lambda_max,
-                    ilvr_lambda_min=ilvr_lambda_min,
-                    ilvr_alpha=ilvr_alpha,
-                    ilvr_beta=ilvr_beta,
-                    ilvr_lowpass_factor=ilvr_lowpass_factor,
-                    ilvr_pull_until_t=ilvr_pull_until_t,
-                    cfg_schedule=cfg_schedule,
-                    cfg_min=cfg_min,
-                    cfg_max=cfg_max,
-                    freedom_scale=freedom_scale,
-                    freedom_normalize_guidance=freedom_normalize_guidance,
-                    freedom_eta=freedom_eta,
-                    freedom_eta_min=freedom_eta_min,
-                    freedom_eta_schedule=freedom_eta_schedule,
-                    freedom_guidance_max_ratio=freedom_guidance_max_ratio,
-                    freedom_energy_weight=freedom_energy_weight,
-                    freedom_lowband_energy_weight=freedom_lowband_energy_weight,
-                    freedom_playback_edge_weight=freedom_playback_edge_weight,
-                    freedom_playback_edge_alpha=freedom_playback_edge_alpha,
-                    freedom_edge_weight=freedom_edge_weight,
-                    freedom_beat_weight=freedom_beat_weight,
-                    freedom_lowband_onset_weight=freedom_lowband_onset_weight,
-                    freedom_lowband_bins=freedom_lowband_bins,
-                    freedom_lowband_onset_factor=freedom_lowband_onset_factor,
-                    freedom_accent_weight=freedom_accent_weight,
-                    freedom_accent_quantile=freedom_accent_quantile,
-                    freedom_accent_non_target_weight=freedom_accent_non_target_weight,
-                    freedom_rhythm_weight=freedom_rhythm_weight,
-                    freedom_target_space=freedom_target_space,
-                    freedom_rhythm_loss=freedom_rhythm_loss,
-                    freedom_rhythm_non_target_weight=freedom_rhythm_non_target_weight,
-                    freedom_rhythm_bpm=freedom_rhythm_bpm,
-                    freedom_rhythm_bar_offset_seconds=freedom_rhythm_bar_offset_seconds,
-                    freedom_rhythm_pattern=freedom_rhythm_pattern,
-                    freedom_rhythm_width_frames=freedom_rhythm_width_frames,
-                    freedom_anti_silence_weight=freedom_anti_silence_weight,
-                    freedom_until_t=freedom_until_t,
-                    freedom_lowband_grad_only=freedom_lowband_grad_only,
-                    freedom_target_stems=freedom_target_stems,
-                    left_prompt_seconds=left_prompt_seconds,
-                    right_prompt_seconds=right_prompt_seconds,
-                )
+            if backend != "anyaccomp":
+                raise ValueError(f"Unsupported accompaniment backend: {backend}")
+            meta = generate_anyaccomp(
+                vocal,
+                sample,
+                seed=i,
+                anyaccomp_root=anyaccomp_root,
+                device=device,
+                n_timesteps=n_timesteps,
+                cfg=cfg,
+                edit_modes=edit_modes,
+                sdedit_t_starts=sdedit_t_starts,
+                repaint_m_min=repaint_m_min,
+                repaint_alpha=repaint_alpha,
+                apply_pull_until_ratio=apply_pull_until_ratio,
+                repaint_decay_rate=repaint_decay_rate,
+                ilvr_lambda_max=ilvr_lambda_max,
+                ilvr_lambda_min=ilvr_lambda_min,
+                ilvr_alpha=ilvr_alpha,
+                ilvr_beta=ilvr_beta,
+                ilvr_lowpass_factor=ilvr_lowpass_factor,
+                ilvr_pull_until_t=ilvr_pull_until_t,
+                cfg_schedule=cfg_schedule,
+                cfg_min=cfg_min,
+                cfg_max=cfg_max,
+                freedom_scale=freedom_scale,
+                freedom_normalize_guidance=freedom_normalize_guidance,
+                freedom_eta=freedom_eta,
+                freedom_eta_min=freedom_eta_min,
+                freedom_eta_schedule=freedom_eta_schedule,
+                freedom_guidance_max_ratio=freedom_guidance_max_ratio,
+                freedom_energy_weight=freedom_energy_weight,
+                freedom_lowband_energy_weight=freedom_lowband_energy_weight,
+                freedom_playback_edge_weight=freedom_playback_edge_weight,
+                freedom_playback_edge_alpha=freedom_playback_edge_alpha,
+                freedom_edge_weight=freedom_edge_weight,
+                freedom_beat_weight=freedom_beat_weight,
+                freedom_lowband_onset_weight=freedom_lowband_onset_weight,
+                freedom_lowband_bins=freedom_lowband_bins,
+                freedom_lowband_onset_factor=freedom_lowband_onset_factor,
+                freedom_accent_weight=freedom_accent_weight,
+                freedom_accent_quantile=freedom_accent_quantile,
+                freedom_accent_non_target_weight=freedom_accent_non_target_weight,
+                freedom_rhythm_weight=freedom_rhythm_weight,
+                freedom_target_space=freedom_target_space,
+                freedom_rhythm_loss=freedom_rhythm_loss,
+                freedom_rhythm_non_target_weight=freedom_rhythm_non_target_weight,
+                freedom_rhythm_bpm=freedom_rhythm_bpm,
+                freedom_rhythm_bar_offset_seconds=freedom_rhythm_bar_offset_seconds,
+                freedom_rhythm_pattern=freedom_rhythm_pattern,
+                freedom_rhythm_width_frames=freedom_rhythm_width_frames,
+                freedom_anti_silence_weight=freedom_anti_silence_weight,
+                freedom_until_t=freedom_until_t,
+                freedom_lowband_grad_only=freedom_lowband_grad_only,
+                freedom_target_stems=freedom_target_stems,
+                left_prompt_seconds=left_prompt_seconds,
+                right_prompt_seconds=right_prompt_seconds,
+            )
             write_json(sample / "generation_config.json", meta)
             sample_dirs.append(sample)
     return sample_dirs

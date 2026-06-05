@@ -56,7 +56,6 @@ def main() -> None:
     p.add_argument("--cfg-scale", type=float, default=3.0)
     p.add_argument("--left-values", nargs="+", type=float, default=[1.50, 1.77, 2.00, 2.25, 2.50])
     p.add_argument("--right-values", nargs="+", type=float, default=[2.00])
-    p.add_argument("--no-fallback", action="store_true")
     args = p.parse_args()
 
     session_dir = Path(args.session)
@@ -93,7 +92,6 @@ def main() -> None:
                     device=args.device,
                     n_timesteps=args.n_timesteps,
                     cfg=args.cfg_scale,
-                    fallback_on_error=not args.no_fallback,
                     edit_modes=["none"],
                     left_prompt_seconds=left,
                     right_prompt_seconds=right,

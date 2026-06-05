@@ -53,12 +53,12 @@ def _load_source(session_dir: Path, song_id: str) -> tuple[np.ndarray, int, dict
             "instrumental_stems_available": True,
         }
 
-    fallbacks = [
+    source_candidates = [
         (session_dir / "input" / f"{song_id}_normalized.wav", "normalized_input"),
         (session_dir / "cleanup" / song_id / "selected.wav", "cleanup_selected_vocal"),
         (session_dir / "separation" / song_id / "vocals.wav", "separated_vocal"),
     ]
-    for path, label in fallbacks:
+    for path, label in source_candidates:
         if path.exists():
             audio, audio_sr = read_audio(path)
             return audio, audio_sr, {

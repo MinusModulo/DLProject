@@ -143,14 +143,14 @@ def _sample_audio_path(sample_dir: Path) -> Path:
     raise FileNotFoundError(f"missing generated accompaniment under {sample_dir}")
 
 
-def _candidate_a_duration(sample_dir: Path, fallback_total: float) -> float:
+def _candidate_a_duration(sample_dir: Path, default_total: float) -> float:
     meta = read_json(sample_dir.parent / "metadata.json", {})
     a = meta.get("A_phrase", {}) if isinstance(meta, dict) else {}
     start = float(a.get("start", 0.0))
     end = float(a.get("end", 0.0))
     if end > start:
         return end - start
-    return fallback_total * 0.5
+    return default_total * 0.5
 
 
 def compute_aside_rhythm_metrics(

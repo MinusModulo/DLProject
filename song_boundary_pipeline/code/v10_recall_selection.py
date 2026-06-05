@@ -23,7 +23,7 @@ def score_rows_recall(rows: list[dict[str, Any]], tol: float, grid_mode: str, pr
         max_peaks_values = [10, 11, 12, 14, 16, 18]
 
     best_valid: dict[str, Any] | None = None
-    best_fallback: dict[str, Any] | None = None
+    best_unconstrained: dict[str, Any] | None = None
     for threshold in thresholds:
         for min_gap in min_gaps:
             for min_time in min_times:
@@ -56,13 +56,13 @@ def score_rows_recall(rows: list[dict[str, Any]], tol: float, grid_mode: str, pr
                         "pred_count_mean": float(np.mean(counts)),
                     }
                     valid_score = (rec[f"recall_{tol}"], rec[f"f1_{tol}"], rec[f"precision_{tol}"])
-                    fallback_score = (rec[f"f1_{tol}"], rec[f"recall_{tol}"], rec[f"precision_{tol}"])
+                    unconstrained_score = (rec[f"f1_{tol}"], rec[f"recall_{tol}"], rec[f"precision_{tol}"])
                     if rec[f"precision_{tol}"] >= precision_floor:
                         if best_valid is None or valid_score > best_valid["_score"]:
                             best_valid = {**rec, "_score": valid_score, "met_precision_floor": True}
-                    if best_fallback is None or fallback_score > best_fallback["_score"]:
-                        best_fallback = {**rec, "_score": fallback_score, "met_precision_floor": False}
-    best = best_valid if best_valid is not None else best_fallback
+                    if best_unconstrained is None or unconstrained_score > best_unconstrained["_score"]:
+                        best_unconstrained = {**rec, "_score": unconstrained_score, "met_precision_floor": False}
+    best = best_valid if best_valid is not None else best_unconstrained
     assert best is not None
     best.pop("_score", None)
     return best

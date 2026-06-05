@@ -158,9 +158,9 @@ def _run_allinone(session_dir: Path, model_name: str, cache_dir: str | Path | No
         model = load_pretrained_model(model_name, cache_dir=cache_dir, device=device)
         loaded_model = model_name
     except Exception:
-        fallback = "harmonix-fold2"
-        model = load_pretrained_model(fallback, cache_dir=cache_dir, device=device)
-        loaded_model = fallback
+        secondary_model = "harmonix-fold2"
+        model = load_pretrained_model(secondary_model, cache_dir=cache_dir, device=device)
+        loaded_model = secondary_model
 
     raw: list[dict[str, Any]] = []
     metrical: dict[str, Any] = {"model": loaded_model, "tracks": {}}

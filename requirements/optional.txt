@@ -1,0 +1,7 @@
+# Optional tools for local UI and research-only selectors.
+gradio>=4,<5
+basic-pitch>=0.4
+allin1
+beat-this
+demucs>=4.0.1
+static-ffmpeg>=3.0

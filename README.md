@@ -2,7 +2,7 @@
 
 Training-free vocal medley prototype for stitching two songs into a short vocal-preserving transition.
 
-The pipeline separates two full mixes, cleans the vocal stems, extracts melody/beat information, selects vocal phrase cut points, stitches an A phrase plus a bridge gap plus a B phrase, generates accompaniment with AnyAccomp/JASCO when available, mixes candidates, ranks them, and exports the best result.
+The pipeline separates two full mixes, cleans the vocal stems, extracts melody/beat information, selects vocal phrase cut points, stitches an A phrase plus a bridge gap plus a B phrase, generates accompaniment with AnyAccomp, mixes candidates, ranks them, and exports the best result.
 
 Generated sessions and model artifacts are intentionally not tracked by Git.
 
@@ -12,14 +12,23 @@ For a teammate-facing environment and command runbook, see [docs/SETUP.md](docs/
 
 - Default pipeline includes vocal cleanup and BeatGrid-style cut-selection stages.
 - CUE-DETR is kept only as an older/manual path and should not be treated as the main vocal cut selector.
-- AnyAccomp/JASCO is optional at runtime and must be installed locally with its weights.
+- AnyAccomp must be installed locally with weights for full-quality generation.
 - Large outputs, third-party checkouts, model weights, and virtual environments are ignored by `.gitignore`.
 
 ## Quick Start
 
 ```bash
 cd VocalBridgeFM_TF
-UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv sync
+python3 -m venv .run_venv
+source .run_venv/bin/activate
+python -m pip install -U pip
+pip install -r requirements/pipeline.txt
+```
+
+Install CUDA-matched `torch` and `torchaudio` before running generation. On the verified CUDA 12.8 remote environment, the matching torchaudio install was:
+
+```bash
+pip install --no-deps --index-url https://download.pytorch.org/whl/cu128 torchaudio==2.7.0+cu128
 ```
 
 Install the default separation backend `mel_band_roformer_4stems_large`:
@@ -29,7 +38,7 @@ git clone --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training.
   third_party/Music-Source-Separation-Training
 
 HF_ENDPOINT=https://hf-mirror.com \
-uv run python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='AEmotionStudio/roformer-models', local_dir='pretrained/roformer', local_dir_use_symlinks=False, allow_patterns=['mel_band_roformer/4stems_large/*'])"
+python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='AEmotionStudio/roformer-models', local_dir='pretrained/roformer', local_dir_use_symlinks=False, allow_patterns=['mel_band_roformer/4stems_large/*'])"
 ```
 
 Expected local layout:
@@ -49,18 +58,19 @@ pretrained/
 Run the full pipeline:
 
 ```bash
-uv run python scripts/run_full_pipeline.py \
+python scripts/run_full_pipeline.py \
   --song-a /path/to/song_a.mp3 \
   --song-b /path/to/song_b.mp3 \
   --session outputs/sessions/demo \
   --samples-per-vocal 1 \
-  --backend anyaccomp
+  --backend anyaccomp \
+  --device cuda
 ```
 
 Run the structure-aware transition path:
 
 ```bash
-uv run python scripts/run_full_pipeline.py \
+python scripts/run_full_pipeline.py \
   --song-a /path/to/song_a.mp3 \
   --song-b /path/to/song_b.mp3 \
   --session outputs/sessions/structure_demo \
@@ -81,7 +91,7 @@ outputs/sessions/<session_id>/final/
 To run only accompaniment generation for existing stitched vocal candidates:
 
 ```bash
-uv run python scripts/06_generate_accompaniment.py \
+python scripts/06_generate_accompaniment.py \
   --session outputs/sessions/<session_id> \
   --backend anyaccomp \
   --samples-per-vocal 1
@@ -107,36 +117,36 @@ uv run python scripts/06_generate_accompaniment.py \
 Useful non-expensive cut-selection smoke test:
 
 ```bash
-uv run python scripts/03a_extract_beat_grid.py --session outputs/sessions/<session_id>
-uv run python scripts/03b_propose_music_boundaries.py --session outputs/sessions/<session_id>
-uv run python scripts/03c_select_vocal_cutpoints.py --session outputs/sessions/<session_id>
-uv run python scripts/04c_score_cut_pairs.py --session outputs/sessions/<session_id>
-uv run python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
+python scripts/03a_extract_beat_grid.py --session outputs/sessions/<session_id>
+python scripts/03b_propose_music_boundaries.py --session outputs/sessions/<session_id>
+python scripts/03c_select_vocal_cutpoints.py --session outputs/sessions/<session_id>
+python scripts/04c_score_cut_pairs.py --session outputs/sessions/<session_id>
+python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
 ```
 
 Structure-aware cut-selection smoke test:
 
 ```bash
-uv run python scripts/03c_select_vocal_cutpoints.py \
+python scripts/03c_select_vocal_cutpoints.py \
   --session outputs/sessions/<session_id> \
   --selector structure \
   --structure-cache models/allinone \
   --device cuda \
   --max-candidates 64
 
-uv run python scripts/04c_score_cut_pairs.py \
+python scripts/04c_score_cut_pairs.py \
   --session outputs/sessions/<session_id> \
   --mode energy_flow \
   --gap-beats 1 \
   --top-k 20
 
-uv run python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
+python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
 ```
 
 ## CUDA Check
 
 ```bash
-uv run python - <<'PY'
+python - <<'PY'
 import torch
 print(torch.cuda.is_available())
 print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU")
@@ -175,14 +185,14 @@ models/
 Install the structure-analysis packages:
 
 ```bash
-uv run pip install allin1 beat-this
+pip install allin1 beat-this
 ```
 
 Download the All-In-One structure model cache:
 
 ```bash
 HF_ENDPOINT=https://hf-mirror.com \
-uv run python - <<'PY'
+python - <<'PY'
 from huggingface_hub import snapshot_download
 snapshot_download(
     repo_id="taejunkim/allinone",
@@ -192,11 +202,11 @@ snapshot_download(
 PY
 ```
 
-`beat-this` is optional for the current full pipeline because `03a_extract_beat_grid.py` falls back to Essentia/librosa when needed. If you want the BeatThis checkpoint locally for experiments:
+`beat-this` is optional for the current full pipeline because the default beat selector uses librosa when BeatThis is unavailable. If you want the BeatThis checkpoint locally for experiments:
 
 ```bash
 mkdir -p models/beat_this
-uv run python - <<'PY'
+python - <<'PY'
 import torch
 torch.hub.load_state_dict_from_url(
     "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt",
@@ -206,7 +216,7 @@ torch.hub.load_state_dict_from_url(
 PY
 ```
 
-If AnyAccomp is not available, the code can still run fallback/demo generation paths where supported, but those outputs are marked as fallback in metadata.
+If AnyAccomp is not available, full pipeline generation fails instead of exporting synthetic accompaniment.
 
 ## Structure-Aware Cut Selection
 

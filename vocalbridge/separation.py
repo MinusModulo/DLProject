@@ -20,24 +20,6 @@ ROFORMER_LOCAL_DIR = Path("pretrained") / "roformer" / "mel_band_roformer" / "4s
 ROFORMER_CODE_ROOT = Path("third_party") / "Music-Source-Separation-Training"
 
 
-def _fallback_stems(input_path: Path, output_dir: Path, sr: int) -> dict:
-    audio, sr = read_audio(input_path, target_sr=sr)
-    if audio.shape[1] == 1:
-        vocals = audio.copy()
-        side = np.zeros_like(audio)
-    else:
-        mid = audio.mean(axis=1, keepdims=True)
-        side = (audio[:, :1] - audio[:, 1:2]) * 0.5
-        vocals = np.repeat(mid, audio.shape[1], axis=1)
-    drums = np.repeat(side, audio.shape[1], axis=1) * 0.35
-    bass = lowpass(vocals, sr, 180.0) * 0.35
-    other = audio - vocals * 0.55
-    stems = {"vocals": vocals, "drums": drums, "bass": bass, "other": other}
-    for name, stem in stems.items():
-        write_audio(output_dir / f"{name}.wav", normalize_peak(stem, 0.95), sr)
-    return {"backend": "fallback_center_extract", "sample_rate": sr}
-
-
 def lowpass(audio: np.ndarray, sr: int, cutoff: float) -> np.ndarray:
     try:
         from scipy.signal import butter, sosfiltfilt
@@ -317,7 +299,12 @@ def _run_demucs_api(input_path: Path, output_dir: Path, model_name: str) -> dict
     }
 
 
-def separate_song(input_path: str | Path, output_dir: str | Path, model: str = "mel_band_roformer_4stems_large", sr: int = 44100) -> dict:
+def separate_song(
+    input_path: str | Path,
+    output_dir: str | Path,
+    model: str = "mel_band_roformer_4stems_large",
+    sr: int = 44100,
+) -> dict:
     input_path = Path(input_path)
     output_dir = ensure_dir(output_dir)
     meta = {"input": str(input_path), "model": model, "status": "ok"}
@@ -335,36 +322,25 @@ def separate_song(input_path: str | Path, output_dir: str | Path, model: str = "
             write_json(output_dir / "metadata.json", meta)
             return meta
         except Exception as exc:
-            meta["status"] = "fallback"
+            meta["status"] = "failed"
             meta["failed_backend"] = "roformer_api"
             meta["reason"] = str(exc)
-            if importlib.util.find_spec("demucs") is not None:
-                try:
-                    meta.update(_run_demucs_api(input_path, output_dir, "htdemucs_ft"))
-                    write_json(output_dir / "metadata.json", meta)
-                    return meta
-                except Exception as demucs_exc:
-                    meta["failed_backend_2"] = "demucs_api"
-                    meta["reason_2"] = str(demucs_exc)
-            meta.update(_fallback_stems(input_path, output_dir, sr))
             write_json(output_dir / "metadata.json", meta)
-            return meta
+            raise RuntimeError(f"RoFormer separation failed: {exc}") from exc
     if importlib.util.find_spec("demucs") is not None:
         try:
             meta.update(_run_demucs_api(input_path, output_dir, model))
             write_json(output_dir / "metadata.json", meta)
             return meta
         except Exception as exc:
-            meta["status"] = "fallback"
+            meta["status"] = "failed"
             meta["failed_backend"] = "demucs_api"
             meta["reason"] = str(exc)
-            meta.update(_fallback_stems(input_path, output_dir, sr))
             write_json(output_dir / "metadata.json", meta)
-            return meta
+            raise RuntimeError(f"Demucs separation failed: {exc}") from exc
         meta["backend"] = "demucs_cli"
     else:
-        meta.update(_fallback_stems(input_path, output_dir, sr))
-        return meta
+        raise RuntimeError(f"Demucs is not installed for model {model}")
     tmp_root = output_dir / "_demucs_tmp"
     cmd = [sys.executable, "-m", "demucs.separate", "-n", model, "-o", str(tmp_root), str(input_path)]
     try:
@@ -395,13 +371,14 @@ def separate_song(input_path: str | Path, output_dir: str | Path, model: str = "
                 raise RuntimeError(f"missing Demucs stem {stem}")
             shutil.copy2(src, output_dir / f"{stem}.wav")
     except Exception as exc:
-        meta["status"] = "fallback"
+        meta["status"] = "failed"
         meta["failed_backend"] = "demucs_cli"
         meta["reason"] = str(exc)
         if isinstance(exc, subprocess.CalledProcessError):
             meta["stdout"] = (exc.stdout or "")[-4000:]
             meta["stderr"] = (exc.stderr or "")[-4000:]
-        meta.update(_fallback_stems(input_path, output_dir, sr))
+        write_json(output_dir / "metadata.json", meta)
+        raise RuntimeError(f"Demucs CLI separation failed: {exc}") from exc
     write_json(output_dir / "metadata.json", meta)
     return meta
 

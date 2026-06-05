@@ -4,22 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .audio_io import audio_stats, ensure_dir, read_audio, write_json
-
-
-def _energy_fallback(audio_path: str | Path, song: str, out: Path) -> list[dict]:
-    audio, sr = read_audio(audio_path, mono=True)
-    mono = audio[:, 0]
-    dur = audio_stats(audio, sr)["duration"]
-    frame = max(1, int(sr * 0.5))
-    energy = np.array([np.sqrt(np.mean(mono[i : i + frame] ** 2)) for i in range(0, len(mono), frame)])
-    if len(energy) > 2:
-        novelty = np.abs(np.diff(energy, prepend=energy[0]))
-        idx = np.argsort(novelty)[-8:]
-    else:
-        idx = np.array([0])
-    candidates = [{"time": float(min(dur, i * 0.5)), "confidence": float(novelty[i] / (novelty.max() + 1e-9)) if len(energy) > 2 else 0.1, "source": "energy_novelty"} for i in sorted(idx)]
-    return candidates
+from .audio_io import ensure_dir, read_audio, write_json
 
 
 _CUE_DETR_CACHE: dict[str, object] = {}
@@ -174,26 +159,17 @@ def detect_cues(
 ) -> list[dict]:
     out = ensure_dir(Path(session_dir) / "cue")
     meta = {"song": song, "backend": backend, "checkpoint": checkpoint, "candidates": []}
+    if backend != "cue_detr":
+        raise ValueError(f"Unsupported cue backend: {backend}")
     try:
-        if backend == "cue_detr":
-            candidates = _cue_detr_candidates(audio_path, checkpoint=checkpoint, sensitivity=sensitivity, radius_frames=radius_frames)
-            meta["candidates"] = candidates
-            if not candidates:
-                meta["warning"] = "cue_detr_returned_no_candidates"
-        else:
-            candidates = _energy_fallback(audio_path, song, out)
-            meta["backend"] = "energy_fallback"
-            meta["candidates"] = candidates
+        candidates = _cue_detr_candidates(audio_path, checkpoint=checkpoint, sensitivity=sensitivity, radius_frames=radius_frames)
+        meta["candidates"] = candidates
+        if not candidates:
+            meta["warning"] = "cue_detr_returned_no_candidates"
     except Exception as exc:
-        candidates = _energy_fallback(audio_path, song, out)
-        meta = {
-            "song": song,
-            "backend": "energy_fallback",
-            "failed_backend": backend,
-            "checkpoint": checkpoint,
-            "reason": str(exc),
-            "candidates": candidates,
-        }
+        meta.update({"status": "failed", "reason": str(exc)})
+        write_json(out / f"{song}_cue_detr_candidates.json", meta)
+        raise RuntimeError(f"CUE-DETR detection failed: {exc}") from exc
     write_json(out / f"{song}_cue_detr_candidates.json", meta)
     _write_cue_plot(audio_path, out / f"{song}_cue_plot.png", candidates, f"{song} cue candidates ({meta['backend']})")
     return candidates

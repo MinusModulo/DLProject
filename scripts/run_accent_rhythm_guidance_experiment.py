@@ -76,12 +76,12 @@ def _copy_candidate_inputs(src: Path, dst: Path) -> None:
             shutil.copy2(src_path, dst / name)
 
 
-def _read_bpm(session_dir: Path, fallback: float = 120.0) -> float:
+def _read_bpm(session_dir: Path, default: float = 120.0) -> float:
     beat = read_json(session_dir / "beat" / "A_beats.json", {})
     try:
-        return float(beat.get("bpm", fallback))
+        return float(beat.get("bpm", default))
     except Exception:
-        return fallback
+        return default
 
 
 def _accent_click(candidate_dir: Path, out_dir: Path, prompt_seconds: float, quantile: float, min_gap_seconds: float) -> dict:
@@ -159,7 +159,6 @@ def main() -> None:
     p.add_argument("--right-prompt-seconds", type=float, default=2.0)
     p.add_argument("--accent-quantile", type=float, default=0.80)
     p.add_argument("--accent-min-gap-seconds", type=float, default=0.35)
-    p.add_argument("--no-fallback", action="store_true")
     args = p.parse_args()
 
     session_dir = Path(args.session)
@@ -202,7 +201,6 @@ def main() -> None:
                 device=args.device,
                 n_timesteps=args.n_timesteps,
                 cfg=args.cfg_scale,
-                fallback_on_error=not args.no_fallback,
                 edit_modes=variant["edit_modes"],
                 ilvr_lambda_max=0.08,
                 ilvr_lambda_min=0.01,

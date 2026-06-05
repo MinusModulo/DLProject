@@ -42,9 +42,12 @@ def run_pipeline(
     structure_model: str | None = None,
     structure_cache: str | Path | None = None,
     device: str | None = None,
+    separation_model: str | None = None,
 ) -> dict:
     session_dir = ensure_dir(session_dir)
     cfg = load_config(config_path)
+    audio_cfg = cfg.get("audio", {})
+    sep_cfg = cfg.get("separation", {})
     cut_cfg = cfg.get("cut_selection", {})
     score_cfg = cfg.get("transition_scoring", {})
     structure_cfg = cfg.get("structure", {})
@@ -54,6 +57,7 @@ def run_pipeline(
     top_k = int(top_k if top_k is not None else score_cfg.get("top_k", cfg.get("session", {}).get("candidate_limit", 5)))
     structure_model = structure_model or structure_cfg.get("model", "harmonix-all")
     structure_cache = structure_cache or structure_cfg.get("cache_dir")
+    separation_model = separation_model or sep_cfg.get("model", "mel_band_roformer_4stems_large")
     write_json(
         session_dir / "run_metadata.json",
         {
@@ -65,11 +69,17 @@ def run_pipeline(
             "transition_score": transition_score,
             "gap_beats": gap_beats,
             "top_k": top_k,
+            "separation_model": separation_model,
+            "generation_backend": backend,
         },
     )
-    prepare_inputs(song_a, song_b, session_dir)
+    prepare_inputs(song_a, song_b, session_dir, sr=int(audio_cfg.get("sample_rate", 44100)))
     for song in ("A", "B"):
-        separate_song(session_dir / "input" / f"{song}_normalized.wav", session_dir / "separation" / song)
+        separate_song(
+            session_dir / "input" / f"{song}_normalized.wav",
+            session_dir / "separation" / song,
+            model=separation_model,
+        )
     separation_qa(session_dir)
     cleanup_session_vocals(session_dir)
     for song in ("A", "B"):
@@ -93,8 +103,20 @@ def run_pipeline(
     else:
         raise ValueError(f"Unknown cut_selector: {cut_selector}")
     score_cut_pairs(session_dir, top_k=top_k, mode=transition_score, gap_beats=gap_beats)
-    stitch_vocals(session_dir)
-    generate_accompaniments(session_dir, backend=backend, samples_per_vocal=samples_per_vocal)
+    candidate_dirs = stitch_vocals(session_dir)
+    if not candidate_dirs:
+        raise RuntimeError(f"No stitched vocal candidates were produced for {session_dir}")
+    sample_dirs = generate_accompaniments(
+        session_dir,
+        backend=backend,
+        samples_per_vocal=samples_per_vocal,
+        anyaccomp_root=cfg.get("generation", {}).get("anyaccomp_root"),
+        device=device or cfg.get("generation", {}).get("anyaccomp_device", "cuda"),
+        n_timesteps=int(cfg.get("generation", {}).get("anyaccomp_n_timesteps", 50)),
+        cfg=float(cfg.get("generation", {}).get("anyaccomp_cfg", 3.0)),
+    )
+    if not sample_dirs:
+        raise RuntimeError(f"No accompaniment samples were produced for {session_dir}")
     mix_candidates(session_dir)
     best = rank_candidates(session_dir)
     export_final(session_dir)
@@ -108,24 +130,43 @@ def export_final(session_dir: str | Path) -> dict:
     import json
 
     payload = json.loads(best.read_text(encoding="utf-8")) if best.exists() else {}
-    mixed = Path(payload.get("best_candidate_path", ""))
+    best_candidate_path = payload.get("best_candidate_path")
+    if not best_candidate_path:
+        failure = {
+            **payload,
+            "status": "failed",
+            "reason": payload.get("reason", "missing_best_candidate_path"),
+        }
+        write_json(final / "final_summary.json", failure)
+        write_json(final / "final_qa.json", {"best": failure, "final_exists": False})
+        raise RuntimeError(f"No ranked candidate is available for {session_dir}")
+    mixed = Path(best_candidate_path)
     if not mixed.is_absolute():
         mixed = session_dir / mixed
-    if mixed.exists():
-        shutil.copy2(mixed, final / "final.wav")
-        mp3 = mixed.parent / "mixed_preview.mp3"
-        if mp3.exists():
-            shutil.copy2(mp3, final / "final.mp3")
-        else:
-            export_mp3(mixed, final / "final.mp3")
-        cand = mixed.parent.parent
-        for src, dst in [("A_phrase.wav", "A_phrase.wav"), ("B_phrase.wav", "B_phrase.wav"), ("stitched_vocal.wav", "stitched_vocal_only.wav")]:
-            if (cand / src).exists():
-                shutil.copy2(cand / src, final / dst)
-        if (cand / "stitched_vocal.wav").exists():
-            shutil.copy2(cand / "stitched_vocal.wav", final / "baseline_vocal_gap.wav")
-        if (mixed.parent / "accompaniment.wav").exists():
-            shutil.copy2(mixed.parent / "accompaniment.wav", final / "accompaniment_only.wav")
+    if not mixed.is_file():
+        failure = {
+            **payload,
+            "status": "failed",
+            "reason": "ranked_candidate_file_missing",
+            "resolved_path": str(mixed),
+        }
+        write_json(final / "final_summary.json", failure)
+        write_json(final / "final_qa.json", {"best": failure, "final_exists": False})
+        raise RuntimeError(f"Ranked candidate file does not exist: {mixed}")
+    shutil.copy2(mixed, final / "final.wav")
+    mp3 = mixed.parent / "mixed_preview.mp3"
+    if mp3.exists():
+        shutil.copy2(mp3, final / "final.mp3")
+    else:
+        export_mp3(mixed, final / "final.mp3")
+    cand = mixed.parent.parent
+    for src, dst in [("A_phrase.wav", "A_phrase.wav"), ("B_phrase.wav", "B_phrase.wav"), ("stitched_vocal.wav", "stitched_vocal_only.wav")]:
+        if (cand / src).exists():
+            shutil.copy2(cand / src, final / dst)
+    if (cand / "stitched_vocal.wav").exists():
+        shutil.copy2(cand / "stitched_vocal.wav", final / "baseline_vocal_gap.wav")
+    if (mixed.parent / "accompaniment.wav").exists():
+        shutil.copy2(mixed.parent / "accompaniment.wav", final / "accompaniment_only.wav")
     write_json(final / "final_summary.json", payload)
     write_json(final / "final_qa.json", {"best": payload, "final_exists": (final / "final.wav").exists()})
     return payload

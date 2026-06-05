@@ -191,8 +191,8 @@ def pick_peaks_with_offsets(
     valid = valid[valid * hop >= min_time]
     candidates = valid[scores[valid] >= threshold]
     if len(candidates) == 0:
-        fallback_n = max_peaks if max_peaks > 0 else 10
-        candidates = valid[np.argsort(scores[valid])[-fallback_n:]]
+        default_n = max_peaks if max_peaks > 0 else 10
+        candidates = valid[np.argsort(scores[valid])[-default_n:]]
     order = sorted(candidates, key=lambda i: float(scores[i]), reverse=True)
     chosen: list[tuple[int, float]] = []
     min_frames = max(1, int(round(min_gap / hop)))

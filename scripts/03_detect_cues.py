@@ -11,7 +11,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--session", required=True)
     p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--backend", default="cue_detr", choices=["cue_detr", "energy_fallback"])
+    p.add_argument("--backend", default="cue_detr", choices=["cue_detr"])
     p.add_argument("--checkpoint", default="disco-eth/cue-detr")
     p.add_argument("--sensitivity", type=float, default=0.9)
     p.add_argument("--radius-frames", type=int, default=16)

@@ -102,11 +102,21 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
     mono = audio[:, 0]
     duration = audio_stats(audio, sr)["duration"]
     times, env = _rms_env(mono, sr)
-    sample_activity_thr = max(0.006, float(np.percentile(np.abs(mono), 35)) if len(mono) else 0.006)
-    high_thr = max(float(np.percentile(env, 75)) if len(env) else 0.01, 0.01)
+    abs_mono = np.abs(mono)
+    if len(abs_mono):
+        rms = float(np.sqrt(np.mean(mono**2)))
+        p60 = float(np.percentile(abs_mono, 60))
+        p90 = float(np.percentile(abs_mono, 90))
+        sample_activity_thr = max(1e-6, min(max(p60, rms * 0.35), max(p90 * 0.55, 1e-6)))
+    else:
+        sample_activity_thr = 1e-6
+    high_thr = max(float(np.percentile(env, 85)) if len(env) else 1e-6, 1e-6)
+    min_activity_ratio = 0.025
+    min_non_silent_duration = 0.25
     notes_payload = read_json(session_dir / "melody" / f"{song_id}_basic_pitch_notes.json", {})
     notes = notes_payload.get("notes", [])
     basic_pitch_available = bool(notes) and notes_payload.get("backend") == "basic_pitch"
+    timing_notes = notes if basic_pitch_available else []
     bars = read_json(session_dir / "music_boundary" / f"{song_id}_bar_candidates.json", {}).get("candidates", [])
     beats_payload = read_json(session_dir / "beat" / f"{song_id}_beats.json", {})
     beats = [float(t) for t in beats_payload.get("beat_times", [])]
@@ -117,28 +127,28 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
     for bar in bars:
         bar_time = float(bar["time"])
         best = None
-        attempts = _candidate_times(role, bar_time, bar_seconds, times, env, notes)
+        attempts = _candidate_times(role, bar_time, bar_seconds, times, env, timing_notes)
         for cut_time in attempts:
             if cut_time < 0.5 or cut_time > duration - 0.5:
                 continue
             phrase_start = max(0.0, cut_time - 12.0) if role == "A_out" else cut_time
             phrase_end = cut_time if role == "A_out" else min(duration, cut_time + 12.0)
             phrase_duration = phrase_end - phrase_start
-            content = _phrase_content(mono, sr, phrase_start, phrase_end, notes, sample_activity_thr)
-            inside_note = _inside_note(notes, cut_time)
+            content = _phrase_content(mono, sr, phrase_start, phrase_end, timing_notes, sample_activity_thr)
+            inside_note = _inside_note(timing_notes, cut_time)
             activity = _env_at(times, env, cut_time)
             inside_vocal = activity >= high_thr
             pause_start = cut_time if role == "A_out" else max(0.0, cut_time - 0.8)
             pause_end = min(duration, cut_time + 0.8) if role == "A_out" else cut_time
             pause_content = _phrase_content(mono, sr, pause_start, pause_end, [], sample_activity_thr)
             reason = ""
-            if content["vocal_activity_ratio"] < 0.20 or content["non_silent_duration"] < 1.2:
+            if content["vocal_activity_ratio"] < min_activity_ratio or content["non_silent_duration"] < min_non_silent_duration:
                 reason = "no_vocal_content_near_beat"
             elif phrase_duration < 4.0:
                 reason = "phrase_too_short"
             elif phrase_duration > 16.0:
                 reason = "phrase_too_long"
-            elif notes and content["num_notes"] < 3:
+            elif basic_pitch_available and content["num_notes"] < 3:
                 reason = "too_few_notes"
             elif inside_note:
                 reason = "inside_active_note"
@@ -147,7 +157,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
             if reason:
                 continue
             note_key = "end" if role == "A_out" else "start"
-            note_dist = _nearest_distance(_note_points(notes, note_key), cut_time)
+            note_dist = _nearest_distance(_note_points(timing_notes, note_key), cut_time)
             beat_dist = _nearest_beat(beats, cut_time)
             score = (
                 0.28 * bar.get("score", 0.0)
@@ -199,31 +209,53 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
             accepted.append(best)
             results.append(best)
     if not accepted:
-        fallback_points = _note_points(notes, "end" if role == "A_out" else "start")
+        backup_points = _note_points(timing_notes, "end" if role == "A_out" else "start")
         if role == "A_out":
-            fallback_points = sorted(fallback_points, reverse=True)
+            backup_points = sorted(backup_points, reverse=True)
         else:
-            fallback_points = sorted(fallback_points)
-        if not fallback_points and len(times):
+            backup_points = sorted(backup_points)
+        if not backup_points and len(times):
             if role == "A_out":
-                fallback_points = sorted([float(t) for t in times[env <= np.percentile(env, 35)]], reverse=True)
+                backup_points = sorted([float(t) for t in times[env <= np.percentile(env, 35)]], reverse=True)
             else:
-                fallback_points = sorted([float(t) for t in times[env <= np.percentile(env, 35)]])
-        for point in fallback_points[:48]:
+                backup_points = sorted([float(t) for t in times[env <= np.percentile(env, 35)]])
+        if len(times):
+            ranked_phrase_points = []
+            step = max(1, len(times) // 256)
+            for point in times[::step]:
+                cut_time = float(point)
+                if cut_time < 0.5 or cut_time > duration - 0.5:
+                    continue
+                phrase_start = max(0.0, cut_time - 12.0) if role == "A_out" else cut_time
+                phrase_end = cut_time if role == "A_out" else min(duration, cut_time + 12.0)
+                phrase_duration = phrase_end - phrase_start
+                if phrase_duration < 4.0 or phrase_duration > 16.0:
+                    continue
+                content = _phrase_content(mono, sr, phrase_start, phrase_end, timing_notes, sample_activity_thr)
+                content_score = content["non_silent_duration"] + 0.25 * content["vocal_activity_ratio"] * phrase_duration
+                quiet_score = max(0.0, 1.0 - _env_at(times, env, cut_time) / (high_thr + 1e-9))
+                ranked_phrase_points.append((content_score, quiet_score, cut_time))
+            ranked_phrase_points = sorted(ranked_phrase_points, key=lambda item: (item[0], item[1]), reverse=True)
+            backup_points.extend(point for _, _, point in ranked_phrase_points[:64])
+            if role == "A_out":
+                backup_points = sorted(set(round(float(p), 3) for p in backup_points), reverse=True)
+            else:
+                backup_points = sorted(set(round(float(p), 3) for p in backup_points))
+        for point in backup_points[:48]:
             cut_time = float(point)
             if cut_time < 0.5 or cut_time > duration - 0.5:
                 continue
             phrase_start = max(0.0, cut_time - 12.0) if role == "A_out" else cut_time
             phrase_end = cut_time if role == "A_out" else min(duration, cut_time + 12.0)
             phrase_duration = phrase_end - phrase_start
-            content = _phrase_content(mono, sr, phrase_start, phrase_end, notes, sample_activity_thr)
+            content = _phrase_content(mono, sr, phrase_start, phrase_end, timing_notes, sample_activity_thr)
             if phrase_duration < 4.0 or phrase_duration > 16.0:
                 reason = "phrase_duration_out_of_range"
-            elif content["vocal_activity_ratio"] < 0.20 or content["non_silent_duration"] < 1.2:
+            elif content["vocal_activity_ratio"] < min_activity_ratio or content["non_silent_duration"] < min_non_silent_duration:
                 reason = "no_vocal_content_near_beat"
-            elif notes and content["num_notes"] < 3:
+            elif basic_pitch_available and content["num_notes"] < 3:
                 reason = "too_few_notes"
-            elif _inside_note(notes, cut_time):
+            elif _inside_note(timing_notes, cut_time):
                 reason = "inside_active_note"
             else:
                 reason = ""
@@ -233,7 +265,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
                         "song": song_id,
                         "role": role,
                         "status": "rejected",
-                        "bar_candidate_id": "vocal_boundary_fallback",
+                        "bar_candidate_id": "vocal_boundary_backup",
                         "bar_time": _nearest_beat_time(beats, cut_time),
                         "reason": reason,
                         "searched_window": [max(0.0, cut_time - search_bars * bar_seconds), min(duration, cut_time + search_bars * bar_seconds)],
@@ -243,7 +275,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
                 continue
             beat_time = _nearest_beat_time(beats, cut_time)
             note_key = "end" if role == "A_out" else "start"
-            note_dist = _nearest_distance(_note_points(notes, note_key), cut_time)
+            note_dist = _nearest_distance(_note_points(timing_notes, note_key), cut_time)
             beat_dist = abs(cut_time - beat_time)
             activity = _env_at(times, env, cut_time)
             cand = {
@@ -251,7 +283,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
                 "song": song_id,
                 "role": role,
                 "status": "accepted",
-                "bar_candidate_id": "vocal_boundary_fallback",
+                "bar_candidate_id": "vocal_boundary_backup",
                 "bar_time": beat_time,
                 "cut_time": cut_time,
                 "cut_type": "phrase_end" if role == "A_out" else "phrase_start",

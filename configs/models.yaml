@@ -26,16 +26,3 @@ anyaccomp:
   official_repo: "https://github.com/AmphionTeam/AnyAccomp"
   hf_model_id: "amphion/anyaccomp"
   download_command: "python -c \"from huggingface_hub import snapshot_download; snapshot_download(repo_id='amphion/anyaccomp', local_dir='./pretrained', repo_type='model')\""
-
-jasco:
-  official_repo: "https://github.com/facebookresearch/audiocraft"
-  hf_model_ids:
-    - "facebook/jasco-chords-drums-400M"
-    - "facebook/jasco-chords-drums-1B"
-    - "facebook/jasco-chords-drums-melody-400M"
-    - "facebook/jasco-chords-drums-melody-1B"
-
-clap:
-  laion_repo: "https://github.com/LAION-AI/CLAP"
-  ms_repo: "https://github.com/microsoft/CLAP"
-  ms_hf_model_id: "microsoft/msclap"

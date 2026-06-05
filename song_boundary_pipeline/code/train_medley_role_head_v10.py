@@ -350,7 +350,7 @@ def summarize_outputs(rows: list[dict[str, Any]], params: dict[str, Any], tol: f
 
 def grid_search_params(rows: list[dict[str, Any]], tol: float, objective: str, min_channel_precision: float) -> dict[str, Any]:
     best = None
-    fallback = None
+    best_unconstrained = None
     if objective == "recall":
         thresholds = np.round(np.arange(0.05, 0.91, 0.05), 3)
         min_gaps = [0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0]
@@ -387,19 +387,19 @@ def grid_search_params(rows: list[dict[str, Any]], tol: float, objective: str, m
                             )
                         else:
                             score = None
-                        fallback_score = (
+                        unconstrained_score = (
                             summary["mean_channel_f1"],
                             summary["mean_channel_precision"],
                             summary["mean_channel_recall"],
                         )
-                        if fallback is None or fallback_score > fallback["score"]:
-                            fallback = {"score": fallback_score, "params": params, "summary": summary}
+                        if best_unconstrained is None or unconstrained_score > best_unconstrained["score"]:
+                            best_unconstrained = {"score": unconstrained_score, "params": params, "summary": summary}
                     else:
                         score = (summary["mean_channel_f1"], summary["entry"]["f1"], summary["exit"]["f1"])
                     if score is not None and (best is None or score > best["score"]):
                         best = {"score": score, "params": params, "summary": summary}
     if best is None:
-        best = fallback
+        best = best_unconstrained
     assert best is not None
     return best
 

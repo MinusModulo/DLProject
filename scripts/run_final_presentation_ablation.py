@@ -322,7 +322,7 @@ def _render_report(
         f"- Tests: `{', '.join(tests)}`",
         f"- Layouts: `{', '.join(layouts)}`",
         f"- Variants: `{', '.join(variants)}`",
-        "- Default selector fallback: first candidate; optional selector can rank by `composite_score`.",
+        "- Default selector: first candidate; optional selector can rank by `composite_score`.",
         "",
         "## Aggregate Metrics",
         "",
@@ -400,7 +400,6 @@ def main() -> None:
     p.add_argument("--n-timesteps", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cfg-scale", type=float, default=3.0)
-    p.add_argument("--no-fallback", action="store_true")
     p.add_argument("--quick", action="store_true")
     p.add_argument("--report-only", action="store_true", help="Regenerate CSV deltas, plots, and report from an existing summary_metrics.csv.")
     args = p.parse_args()
@@ -468,7 +467,6 @@ def main() -> None:
                         device=args.device,
                         n_timesteps=args.n_timesteps,
                         cfg=args.cfg_scale,
-                        fallback_on_error=not args.no_fallback,
                         edit_modes=variant.get("edit_modes", ["none"]),
                         sdedit_t_starts=variant.get("sdedit_t_starts"),
                         ilvr_lambda_max=variant.get("ilvr_lambda_max", 0.15),

@@ -12,7 +12,6 @@ Use pretrained neural models where possible:
 - Basic Pitch for melody transcription.
 - CUE-DETR / disco-eth/cue-detr for cue candidates if available.
 - AnyAccomp / amphion/anyaccomp for accompaniment generation.
-- JASCO / AudioCraft as optional backup.
 - CLAP / LAION or MS-CLAP for candidate ranking.
 
 Rules are allowed only for:
@@ -21,7 +20,7 @@ Rules are allowed only for:
 - file format conversion
 - minimum compatibility gate
 - loudness normalization
-- candidate ranking fallback
+- deterministic candidate ranking when learned rankers are unavailable
 
 Always save every intermediate file.
 Never overwrite previous candidate outputs.

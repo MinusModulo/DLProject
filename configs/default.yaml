@@ -12,7 +12,6 @@ session:
 separation:
   model: "mel_band_roformer_4stems_large"
   vocal_activity_threshold: 0.015
-  fallback_center_extract: true
 
 melody:
   method: "auto"
@@ -50,12 +49,10 @@ generation:
   backend: "anyaccomp"
   samples_per_vocal: 4
   allow_anyaccomp: true
-  allow_jasco: true
   anyaccomp_root: "third_party/AnyAccomp"
   anyaccomp_device: "cuda"
   anyaccomp_n_timesteps: 50
   anyaccomp_cfg: 3.0
-  anyaccomp_fallback_on_error: true
 
 mix:
   vocal_gain_db: 0.0

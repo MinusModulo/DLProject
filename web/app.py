@@ -328,7 +328,6 @@ def generate_dataset_bridge(a_id: str | None, b_id: str | None) -> tuple[str | N
         device="cuda",
         n_timesteps=50,
         cfg=3.0,
-        fallback_on_error=False,
         edit_modes=["ilvr"],
         ilvr_lambda_max=0.08,
         ilvr_lambda_min=0.01,
