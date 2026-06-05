@@ -13,6 +13,10 @@ from .anyaccomp_edit import (
     audio_qa,
     audio_to_anyaccomp_mel,
     build_init_accompaniment_audio,
+    cfg_schedule_curve,
+    freedom_eta_curve,
+    freedom_guidance_scale_curve,
+    ilvr_free_mask_curve,
     ilvr_lambda_curve,
     repaint_temporal_decay,
     match_init_mel_length,
@@ -66,13 +70,21 @@ def _anyaccomp_root(explicit: str | Path | None = None) -> Path:
     return root.resolve()
 
 
+def _session_dir_for_sample(sample_dir: Path) -> Path:
+    for path in [sample_dir, *sample_dir.parents]:
+        if (path / "separation" / "A").exists() and (path / "separation" / "B").exists():
+            return path
+    # Backward-compatible fallback for the standard candidates/cand_x/sample_y layout.
+    return sample_dir.parent.parent.parent
+
+
 def _ensure_anyaccomp_import(root: Path) -> None:
     root_s = str(root)
     if root_s not in sys.path:
         sys.path.insert(0, root_s)
-    # RoFormer and AnyAccomp both expose top-level `models` and `utils`
-    # packages. Clear foreign modules before importing AnyAccomp so the
-    # pipeline does not reuse the RoFormer package tree by accident.
+    # RoFormer and AnyAccomp both expose top-level `models` packages, and
+    # AnyAccomp also imports through top-level helpers. Clear foreign modules
+    # before importing AnyAccomp so package names resolve under its root.
     for prefix in ("models", "utils"):
         for name, module in list(sys.modules.items()):
             if name != prefix and not name.startswith(f"{prefix}."):
@@ -196,6 +208,39 @@ def _run_anyaccomp_edit(
     ilvr_beta: float,
     ilvr_lowpass_factor: int,
     ilvr_pull_until_t: float,
+    cfg_schedule: str,
+    cfg_min: float | None,
+    cfg_max: float | None,
+    freedom_scale: float,
+    freedom_normalize_guidance: bool,
+    freedom_eta: float,
+    freedom_eta_min: float,
+    freedom_eta_schedule: str,
+    freedom_guidance_max_ratio: float,
+    freedom_energy_weight: float,
+    freedom_lowband_energy_weight: float,
+    freedom_playback_edge_weight: float,
+    freedom_playback_edge_alpha: float,
+    freedom_edge_weight: float,
+    freedom_beat_weight: float,
+    freedom_lowband_onset_weight: float,
+    freedom_lowband_bins: int,
+    freedom_lowband_onset_factor: int,
+    freedom_accent_weight: float,
+    freedom_accent_quantile: float,
+    freedom_accent_non_target_weight: float,
+    freedom_rhythm_weight: float,
+    freedom_target_space: str,
+    freedom_rhythm_loss: str,
+    freedom_rhythm_non_target_weight: float,
+    freedom_rhythm_bpm: float,
+    freedom_rhythm_bar_offset_seconds: float,
+    freedom_rhythm_pattern: str,
+    freedom_rhythm_width_frames: float,
+    freedom_anti_silence_weight: float,
+    freedom_until_t: float,
+    freedom_lowband_grad_only: bool,
+    freedom_target_stems: list[str] | None,
     left_prompt_seconds: float,
     right_prompt_seconds: float,
 ) -> dict:
@@ -215,7 +260,7 @@ def _run_anyaccomp_edit(
     with torch.no_grad():
         vocal_mel = pipeline.encode_vocal(vocal_tensor)
 
-    init_path, init_meta = build_init_accompaniment_audio(sample_dir.parent, sample_dir.parent.parent.parent, edit_dir / "init_audio.wav")
+    init_path, init_meta = build_init_accompaniment_audio(sample_dir.parent, _session_dir_for_sample(sample_dir), edit_dir / "init_audio.wav")
     init_mel, init_mel_meta = audio_to_anyaccomp_mel(init_path, pipeline, return_metadata=True)
     init_shape = list(init_mel.shape)
     hop_size = int(pipeline.cfg.preprocess.hop_size)
@@ -231,12 +276,84 @@ def _run_anyaccomp_edit(
     init_match_meta = prompt_meta["match"]
     torch.save(init_mel.detach().cpu(), edit_dir / "init_mel.pt")
     torch.save(init_mel_middle.detach().cpu(), edit_dir / "init_mel_middle.pt")
+    freedom_target_mel_middle = init_mel_middle
+    freedom_target_meta = {"source": "init_mel_middle", "stem_names": ["drums", "bass", "other"]}
+    if freedom_target_stems:
+        target_path, target_audio_meta = build_init_accompaniment_audio(
+            sample_dir.parent,
+            _session_dir_for_sample(sample_dir),
+            edit_dir / "freedom_target_audio.wav",
+            stem_names=tuple(freedom_target_stems),
+        )
+        target_mel, target_mel_meta = audio_to_anyaccomp_mel(target_path, pipeline, return_metadata=True)
+        _, freedom_target_mel_middle, _, target_prompt_meta = split_edge_prompts(
+            target_mel,
+            int(vocal_mel.shape[1]),
+            left_frames=left_prompt_frames,
+            right_frames=right_prompt_frames,
+        )
+        torch.save(target_mel.detach().cpu(), edit_dir / "freedom_target_mel.pt")
+        torch.save(freedom_target_mel_middle.detach().cpu(), edit_dir / "freedom_target_mel_middle.pt")
+        freedom_target_meta = {
+            "source": str(target_path),
+            "audio": target_audio_meta,
+            "mel": target_mel_meta,
+            "prompt_split": target_prompt_meta,
+        }
+    init_energy_curve = init_mel_middle.detach().float().abs().mean(dim=-1).squeeze(0)
+    write_curve_debug(
+        init_energy_curve,
+        edit_dir / "freedom_energy_curve.npy",
+        edit_dir / "freedom_energy_curve.png",
+        "mel frame",
+        "init middle energy",
+    )
     if prompt is not None:
         torch.save(prompt.detach().cpu(), edit_dir / "left_prompt_mel.pt")
     if right_prompt is not None:
         torch.save(right_prompt.detach().cpu(), edit_dir / "right_prompt_mel.pt")
     noise_ref = torch.randn_like(init_mel_middle)
     torch.save(noise_ref.detach().cpu(), edit_dir / "noise_ref.pt")
+    cfg_curve = cfg_schedule_curve(
+        n_timesteps,
+        init_mel.device,
+        init_mel.dtype,
+        schedule=cfg_schedule,
+        cfg=cfg,
+        cfg_min=cfg_min,
+        cfg_max=cfg_max,
+    )
+    write_curve_debug(cfg_curve, edit_dir / "cfg_schedule.npy", edit_dir / "cfg_schedule.png", "sampling step", "cfg")
+    freedom_curve = freedom_guidance_scale_curve(
+        n_timesteps,
+        init_mel.device,
+        init_mel.dtype,
+        scale=freedom_scale,
+        until_t=freedom_until_t,
+    )
+    eta_curve = freedom_eta_curve(
+        n_timesteps,
+        init_mel.device,
+        init_mel.dtype,
+        eta=freedom_eta,
+        eta_min=freedom_eta_min,
+        schedule=freedom_eta_schedule,
+        until_t=freedom_until_t,
+    )
+    write_curve_debug(
+        freedom_curve,
+        edit_dir / "freedom_guidance_scale.npy",
+        edit_dir / "freedom_guidance_scale.png",
+        "sampling step",
+        "guidance scale",
+    )
+    write_curve_debug(
+        eta_curve,
+        edit_dir / "freedom_eta_curve.npy",
+        edit_dir / "freedom_eta_curve.png",
+        "sampling step",
+        "normalized guidance eta",
+    )
     uses_repaint = any(mode.lower() == "repaint" for mode in edit_modes)
     if uses_repaint:
         mask = repaint_mask(init_mel.shape[1], init_mel.device, init_mel.dtype, m_min=repaint_m_min, alpha=repaint_alpha)
@@ -248,6 +365,31 @@ def _run_anyaccomp_edit(
     else:
         first_repaint_pull = None
         last_repaint_pull = None
+    cand_meta = read_json(sample_dir.parent / "metadata.json", {})
+    gap_seconds = float(cand_meta.get("gap_seconds", 0.0) or 0.0)
+    a_phrase = cand_meta.get("A_phrase") if isinstance(cand_meta.get("A_phrase"), dict) else {}
+    a_duration = float(a_phrase.get("duration", 0.0) or 0.0)
+    ilvr_free_start_frame = None
+    ilvr_free_end_frame = None
+    if gap_seconds > 0.0 and a_duration > 0.0:
+        gap_start_middle_seconds = a_duration - float(left_prompt_seconds)
+        gap_end_middle_seconds = gap_start_middle_seconds + gap_seconds
+        ilvr_free_start_frame = int(round(gap_start_middle_seconds * sample_rate / hop_size))
+        ilvr_free_end_frame = int(round(gap_end_middle_seconds * sample_rate / hop_size))
+        ilvr_free_start_frame = max(0, min(ilvr_free_start_frame, int(init_mel_middle.shape[1])))
+        ilvr_free_end_frame = max(ilvr_free_start_frame, min(ilvr_free_end_frame, int(init_mel_middle.shape[1])))
+        if ilvr_free_end_frame <= ilvr_free_start_frame:
+            ilvr_free_start_frame = None
+            ilvr_free_end_frame = None
+    ilvr_free_mask = ilvr_free_mask_curve(
+        init_mel_middle.shape[1],
+        init_mel.device,
+        init_mel.dtype,
+        free_start_frame=ilvr_free_start_frame,
+        free_end_frame=ilvr_free_end_frame,
+        alpha=ilvr_alpha,
+    )
+    write_curve_debug(ilvr_free_mask, edit_dir / "ilvr_free_mask.npy", edit_dir / "ilvr_free_mask.png", "mel frame", "free mask")
     ilvr_lam = ilvr_lambda_curve(
         init_mel_middle.shape[1],
         init_mel.device,
@@ -255,6 +397,8 @@ def _run_anyaccomp_edit(
         lambda_max=ilvr_lambda_max,
         lambda_min=ilvr_lambda_min,
         alpha=ilvr_alpha,
+        free_start_frame=ilvr_free_start_frame,
+        free_end_frame=ilvr_free_end_frame,
     )
     write_curve_debug(ilvr_lam, edit_dir / "ilvr_lambda_curve.npy", edit_dir / "ilvr_lambda_curve.png", "mel frame", "lambda_play")
     import torch
@@ -285,6 +429,13 @@ def _run_anyaccomp_edit(
         "device": device,
         "n_timesteps": n_timesteps,
         "cfg": cfg,
+        "cfg_schedule": {
+            "schedule": cfg_schedule,
+            "cfg_min": cfg_min,
+            "cfg_max": cfg_max,
+            "first": float(cfg_curve[0].detach().float().cpu()) if len(cfg_curve) else float(cfg),
+            "last": float(cfg_curve[-1].detach().float().cpu()) if len(cfg_curve) else float(cfg),
+        },
         "sample_rate": 24000,
         "anyaccomp_root": str(root),
         "edit_enabled": True,
@@ -303,10 +454,55 @@ def _run_anyaccomp_edit(
             "beta": ilvr_beta,
             "lowpass_factor": ilvr_lowpass_factor,
             "pull_until_t": ilvr_pull_until_t,
+            "free_start_frame": ilvr_free_start_frame,
+            "free_end_frame": ilvr_free_end_frame,
+            "free_start_seconds_in_middle": (
+                ilvr_free_start_frame * hop_size / sample_rate if ilvr_free_start_frame is not None else None
+            ),
+            "free_end_seconds_in_middle": (
+                ilvr_free_end_frame * hop_size / sample_rate if ilvr_free_end_frame is not None else None
+            ),
+            "gap_seconds": gap_seconds,
             "lambda_curve_min": float(ilvr_lam.min().detach().float().cpu()),
             "lambda_curve_max": float(ilvr_lam.max().detach().float().cpu()),
             "first_lambda_step": float(ilvr_decay[0].detach().float().cpu()) if len(ilvr_decay) else 0.0,
             "last_lambda_step": float(ilvr_decay[-1].detach().float().cpu()) if len(ilvr_decay) else 0.0,
+        },
+        "freedom_schedule": {
+            "scale": freedom_scale,
+            "normalize_guidance": freedom_normalize_guidance,
+            "eta": freedom_eta,
+            "eta_min": freedom_eta_min,
+            "eta_schedule": freedom_eta_schedule,
+            "guidance_max_ratio": freedom_guidance_max_ratio,
+            "energy_weight": freedom_energy_weight,
+            "lowband_energy_weight": freedom_lowband_energy_weight,
+            "playback_edge_weight": freedom_playback_edge_weight,
+            "playback_edge_alpha": freedom_playback_edge_alpha,
+            "edge_weight": freedom_edge_weight,
+            "beat_weight": freedom_beat_weight,
+            "lowband_onset_weight": freedom_lowband_onset_weight,
+            "lowband_bins": freedom_lowband_bins,
+            "lowband_onset_factor": freedom_lowband_onset_factor,
+            "accent_weight": freedom_accent_weight,
+            "accent_quantile": freedom_accent_quantile,
+            "accent_non_target_weight": freedom_accent_non_target_weight,
+            "rhythm_weight": freedom_rhythm_weight,
+            "target_space": freedom_target_space,
+            "rhythm_loss": freedom_rhythm_loss,
+            "rhythm_non_target_weight": freedom_rhythm_non_target_weight,
+            "rhythm_bpm": freedom_rhythm_bpm,
+            "rhythm_bar_offset_seconds": freedom_rhythm_bar_offset_seconds,
+            "rhythm_pattern": freedom_rhythm_pattern,
+            "rhythm_width_frames": freedom_rhythm_width_frames,
+            "anti_silence_weight": freedom_anti_silence_weight,
+            "until_t": freedom_until_t,
+            "lowband_grad_only": freedom_lowband_grad_only,
+            "target": freedom_target_meta,
+            "first_guidance_scale": float(freedom_curve[0].detach().float().cpu()) if len(freedom_curve) else 0.0,
+            "last_guidance_scale": float(freedom_curve[-1].detach().float().cpu()) if len(freedom_curve) else 0.0,
+            "first_eta": float(eta_curve[0].detach().float().cpu()) if len(eta_curve) else float(freedom_eta),
+            "last_eta": float(eta_curve[-1].detach().float().cpu()) if len(eta_curve) else float(freedom_eta),
         },
         "init": init_meta
         | {
@@ -329,6 +525,7 @@ def _run_anyaccomp_edit(
         for mode, t_start in requested:
             label = _mode_label(mode, t_start)
             mode_summary = {"mode": mode, "label": label, "t_start": t_start}
+            guidance_debug: dict = {"mode": mode, "label": label, "steps": []}
             try:
                 with amp_ctx:
                     middle = reverse_diffusion_edit(
@@ -338,6 +535,9 @@ def _run_anyaccomp_edit(
                         right_prompt=right_prompt,
                         n_timesteps=n_timesteps,
                         cfg=cfg,
+                        cfg_schedule=cfg_schedule,
+                        cfg_min=cfg_min,
+                        cfg_max=cfg_max,
                         edit_mode=mode,
                         init_mel=init_mel_middle,
                         t_start=float(t_start if t_start is not None else 0.5),
@@ -351,11 +551,73 @@ def _run_anyaccomp_edit(
                         ilvr_beta=ilvr_beta,
                         ilvr_lowpass_factor=ilvr_lowpass_factor,
                         ilvr_pull_until_t=ilvr_pull_until_t,
+                        ilvr_free_start_frame=ilvr_free_start_frame,
+                        ilvr_free_end_frame=ilvr_free_end_frame,
+                        freedom_scale=freedom_scale,
+                        freedom_normalize_guidance=freedom_normalize_guidance,
+                        freedom_eta=freedom_eta,
+                        freedom_eta_min=freedom_eta_min,
+                        freedom_eta_schedule=freedom_eta_schedule,
+                        freedom_guidance_max_ratio=freedom_guidance_max_ratio,
+                        freedom_energy_weight=freedom_energy_weight,
+                        freedom_lowband_energy_weight=freedom_lowband_energy_weight,
+                        freedom_playback_edge_weight=freedom_playback_edge_weight,
+                        freedom_playback_edge_alpha=freedom_playback_edge_alpha,
+                        freedom_edge_weight=freedom_edge_weight,
+                        freedom_beat_weight=freedom_beat_weight,
+                        freedom_lowband_onset_weight=freedom_lowband_onset_weight,
+                        freedom_lowband_bins=freedom_lowband_bins,
+                        freedom_lowband_onset_factor=freedom_lowband_onset_factor,
+                        freedom_accent_weight=freedom_accent_weight,
+                        freedom_accent_quantile=freedom_accent_quantile,
+                        freedom_accent_non_target_weight=freedom_accent_non_target_weight,
+                        freedom_rhythm_weight=freedom_rhythm_weight,
+                        freedom_target_space=freedom_target_space,
+                        freedom_rhythm_loss=freedom_rhythm_loss,
+                        freedom_rhythm_non_target_weight=freedom_rhythm_non_target_weight,
+                        freedom_rhythm_bpm=freedom_rhythm_bpm,
+                        freedom_rhythm_bar_offset_seconds=freedom_rhythm_bar_offset_seconds,
+                        freedom_rhythm_pattern=freedom_rhythm_pattern,
+                        freedom_rhythm_width_frames=freedom_rhythm_width_frames,
+                        freedom_anti_silence_weight=freedom_anti_silence_weight,
+                        freedom_until_t=freedom_until_t,
+                        freedom_lowband_grad_only=freedom_lowband_grad_only,
                         return_full_mel=False,
                         noise_ref=noise_ref,
+                        guidance_debug=guidance_debug,
+                        freedom_target_mel=freedom_target_mel_middle,
                     )
                 import torch
 
+                debug_steps = guidance_debug.get("steps", [])
+                if debug_steps:
+                    write_json(edit_dir / f"guidance_debug_{label}.json", guidance_debug)
+                    ratio_curve = torch.tensor([float(s["guidance_flow_ratio"]) for s in debug_steps], dtype=torch.float32)
+                    raw_ratio_curve = torch.tensor([float(s["raw_guidance_flow_ratio"]) for s in debug_steps], dtype=torch.float32)
+                    write_curve_debug(
+                        ratio_curve,
+                        edit_dir / f"guidance_flow_ratio_{label}.npy",
+                        edit_dir / f"guidance_flow_ratio_{label}.png",
+                        "guided sampling step",
+                        "guidance / flow",
+                    )
+                    write_curve_debug(
+                        raw_ratio_curve,
+                        edit_dir / f"raw_guidance_flow_ratio_{label}.npy",
+                        edit_dir / f"raw_guidance_flow_ratio_{label}.png",
+                        "guided sampling step",
+                        "raw guidance / flow",
+                    )
+                    ratios = [float(s["guidance_flow_ratio"]) for s in debug_steps]
+                    raw_ratios = [float(s["raw_guidance_flow_ratio"]) for s in debug_steps]
+                    mode_summary["guidance_debug"] = {
+                        "path": str(edit_dir / f"guidance_debug_{label}.json"),
+                        "steps": len(debug_steps),
+                        "mean_guidance_flow_ratio": float(np.mean(ratios)),
+                        "max_guidance_flow_ratio": float(np.max(ratios)),
+                        "mean_raw_guidance_flow_ratio": float(np.mean(raw_ratios)),
+                        "max_raw_guidance_flow_ratio": float(np.max(raw_ratios)),
+                    }
                 mel_parts = []
                 if prompt is not None:
                     mel_parts.append(prompt)
@@ -365,6 +627,14 @@ def _run_anyaccomp_edit(
                 full_mel = torch.cat(mel_parts, dim=1) if len(mel_parts) > 1 else middle
                 torch.save(middle.detach().float().cpu(), edit_dir / f"generated_middle_{label}.pt")
                 torch.save(full_mel.detach().float().cpu(), edit_dir / f"generated_full_mel_{label}.pt")
+                generated_energy_curve = middle.detach().float().abs().mean(dim=-1).squeeze(0)
+                write_curve_debug(
+                    generated_energy_curve,
+                    edit_dir / f"generated_middle_energy_{label}.npy",
+                    edit_dir / f"generated_middle_energy_{label}.png",
+                    "mel frame",
+                    "generated middle energy",
+                )
                 wav = pipeline._generate_audio(full_mel.float()).squeeze().detach().cpu().numpy()
                 wav = librosa.util.fix_length(data=wav, size=len(vocal_audio)).astype(np.float32)
                 audio_path = edit_dir / f"generated_audio_{label}.wav"
@@ -482,6 +752,39 @@ def generate_anyaccomp(
     ilvr_beta: float = 1.0,
     ilvr_lowpass_factor: int = 16,
     ilvr_pull_until_t: float = 0.7,
+    cfg_schedule: str = "constant",
+    cfg_min: float | None = None,
+    cfg_max: float | None = None,
+    freedom_scale: float = 0.02,
+    freedom_normalize_guidance: bool = False,
+    freedom_eta: float = 0.10,
+    freedom_eta_min: float = 0.0,
+    freedom_eta_schedule: str = "constant",
+    freedom_guidance_max_ratio: float = 0.0,
+    freedom_energy_weight: float = 1.0,
+    freedom_lowband_energy_weight: float = 0.0,
+    freedom_playback_edge_weight: float = 0.0,
+    freedom_playback_edge_alpha: float = 2.0,
+    freedom_edge_weight: float = 0.5,
+    freedom_beat_weight: float = 0.0,
+    freedom_lowband_onset_weight: float = 0.0,
+    freedom_lowband_bins: int = 32,
+    freedom_lowband_onset_factor: int = 4,
+    freedom_accent_weight: float = 0.0,
+    freedom_accent_quantile: float = 0.80,
+    freedom_accent_non_target_weight: float = 0.05,
+    freedom_rhythm_weight: float = 0.0,
+    freedom_target_space: str = "xt",
+    freedom_rhythm_loss: str = "mse",
+    freedom_rhythm_non_target_weight: float = 0.05,
+    freedom_rhythm_bpm: float = 120.0,
+    freedom_rhythm_bar_offset_seconds: float = 0.0,
+    freedom_rhythm_pattern: str = "0,1,2,3",
+    freedom_rhythm_width_frames: float = 1.5,
+    freedom_anti_silence_weight: float = 0.1,
+    freedom_until_t: float = 0.65,
+    freedom_lowband_grad_only: bool = False,
+    freedom_target_stems: list[str] | None = None,
     left_prompt_seconds: float = 0.0,
     right_prompt_seconds: float = 0.0,
 ) -> dict:
@@ -493,7 +796,12 @@ def generate_anyaccomp(
     edit_modes = [m.lower() for m in (edit_modes or ["none"])]
     sdedit_t_starts = sdedit_t_starts or [0.35, 0.50, 0.65]
     try:
-        use_prompted_edit_path = (left_prompt_seconds > 0.0 or right_prompt_seconds > 0.0)
+        use_prompted_edit_path = (
+            left_prompt_seconds > 0.0
+            or right_prompt_seconds > 0.0
+            or cfg_schedule != "constant"
+            or any(mode not in {"none"} for mode in edit_modes)
+        )
         if edit_modes == ["none"] and not use_prompted_edit_path:
             condition_path, condition_meta = _prepare_official_condition(vocal_path, sample_dir)
             meta = _run_anyaccomp(condition_path, out_wav, seed, root, device, n_timesteps, cfg)
@@ -521,6 +829,39 @@ def generate_anyaccomp(
                 ilvr_beta,
                 ilvr_lowpass_factor,
                 ilvr_pull_until_t,
+                cfg_schedule,
+                cfg_min,
+                cfg_max,
+                freedom_scale,
+                freedom_normalize_guidance,
+                freedom_eta,
+                freedom_eta_min,
+                freedom_eta_schedule,
+                freedom_guidance_max_ratio,
+                freedom_energy_weight,
+                freedom_lowband_energy_weight,
+                freedom_playback_edge_weight,
+                freedom_playback_edge_alpha,
+                freedom_edge_weight,
+                freedom_beat_weight,
+                freedom_lowband_onset_weight,
+                freedom_lowband_bins,
+                freedom_lowband_onset_factor,
+                freedom_accent_weight,
+                freedom_accent_quantile,
+                freedom_accent_non_target_weight,
+                freedom_rhythm_weight,
+                freedom_target_space,
+                freedom_rhythm_loss,
+                freedom_rhythm_non_target_weight,
+                freedom_rhythm_bpm,
+                freedom_rhythm_bar_offset_seconds,
+                freedom_rhythm_pattern,
+                freedom_rhythm_width_frames,
+                freedom_anti_silence_weight,
+                freedom_until_t,
+                freedom_lowband_grad_only,
+                freedom_target_stems,
                 left_prompt_seconds,
                 right_prompt_seconds,
             )

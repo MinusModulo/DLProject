@@ -6,6 +6,8 @@ The pipeline separates two full mixes, cleans the vocal stems, extracts melody/b
 
 Generated sessions and model artifacts are intentionally not tracked by Git.
 
+For a teammate-facing environment and command runbook, see [docs/SETUP.md](docs/SETUP.md).
+
 ## Repository Status
 
 - Default pipeline includes vocal cleanup and BeatGrid-style cut-selection stages.
