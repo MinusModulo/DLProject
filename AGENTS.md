@@ -1,4 +1,4 @@
-# VocalBridgeFM-TF Codex Instructions
+# VocalBridgeFM-TF Project Instructions
 
 You are implementing a training-free vocal-preserving medley pipeline.
 

@@ -39,7 +39,7 @@ scripts/11_judge_candidates.py            # Gemini LLM-as-judge ranking
 scripts/build_prompt_bridge_candidate.py  # manual A/B cut -> prompt-layout candidate
 ```
 
-Research and planning notes live in `codex/`. Generated sessions, weights, model caches, third-party checkouts, and audio files are intentionally ignored by Git.
+Generated sessions, weights, model caches, third-party checkouts, and audio files are intentionally ignored by Git.
 
 ## 2. Python Environment
 
