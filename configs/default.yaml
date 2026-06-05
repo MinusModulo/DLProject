@@ -12,6 +12,7 @@ session:
 separation:
   model: "mel_band_roformer_4stems_large"
   vocal_activity_threshold: 0.015
+  fallback_center_extract: false
 
 melody:
   method: "auto"
@@ -39,6 +40,7 @@ transition_scoring:
   # null uses dynamic vocal-edge spacing in vocal_stitch.py.
   gap_beats:
   top_k: 5
+  context_window_seconds: 4.0
 
 stitch:
   gap_beats: [0]
@@ -54,6 +56,7 @@ generation:
   anyaccomp_device: "cuda"
   anyaccomp_n_timesteps: 50
   anyaccomp_cfg: 3.0
+  anyaccomp_fallback_on_error: false
 
 mix:
   vocal_gain_db: 0.0

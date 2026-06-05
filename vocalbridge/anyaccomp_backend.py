@@ -722,6 +722,7 @@ def generate_anyaccomp(
     device: str = "cuda",
     n_timesteps: int = 50,
     cfg: float = 3.0,
+    fallback_on_error: bool = False,
     edit_modes: list[str] | None = None,
     sdedit_t_starts: list[float] | None = None,
     repaint_m_min: float = 0.15,
@@ -775,6 +776,8 @@ def generate_anyaccomp(
     out_wav = sample_dir / "accompaniment.wav"
     root = _anyaccomp_root(anyaccomp_root)
     log_path = sample_dir / "anyaccomp_log.txt"
+    if fallback_on_error:
+        raise ValueError("fallback-on-error mode is disabled; install/fix AnyAccomp instead of generating fallback audio")
     edit_modes = [m.lower() for m in (edit_modes or ["none"])]
     sdedit_t_starts = sdedit_t_starts or [0.35, 0.50, 0.65]
     try:

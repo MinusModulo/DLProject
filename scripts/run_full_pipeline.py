@@ -20,6 +20,7 @@ def main() -> None:
     p.add_argument("--transition-score", default=None, choices=["compatibility", "energy_flow", "low_to_high", "low_to_low", "balanced"])
     p.add_argument("--gap-beats", type=int, default=None)
     p.add_argument("--top-k", type=int, default=None)
+    p.add_argument("--context-window-seconds", type=float, default=None)
     p.add_argument("--structure-model", default=None)
     p.add_argument("--structure-cache", default=None)
     p.add_argument("--device", default=None)
@@ -37,6 +38,7 @@ def main() -> None:
         transition_score=args.transition_score,
         gap_beats=args.gap_beats,
         top_k=args.top_k,
+        context_window_seconds=args.context_window_seconds,
         structure_model=args.structure_model,
         structure_cache=args.structure_cache,
         device=args.device,

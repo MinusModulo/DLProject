@@ -23,6 +23,7 @@ def generate_accompaniments_with_options(
     device: str = "cuda",
     n_timesteps: int = 50,
     cfg: float = 3.0,
+    fallback_on_error: bool = False,
     edit_modes: list[str] | None = None,
     sdedit_t_starts: list[float] | None = None,
     repaint_m_min: float = 0.15,
@@ -71,6 +72,8 @@ def generate_accompaniments_with_options(
     left_prompt_seconds: float = 0.0,
     right_prompt_seconds: float = 0.0,
 ) -> list[Path]:
+    if fallback_on_error:
+        raise ValueError("fallback-on-error mode is disabled; AnyAccomp failures must surface as errors")
     session_dir = Path(session_dir)
     sample_dirs = []
     for cand in sorted((session_dir / "candidates").glob("cand_*")):
@@ -90,6 +93,7 @@ def generate_accompaniments_with_options(
                 device=device,
                 n_timesteps=n_timesteps,
                 cfg=cfg,
+                fallback_on_error=fallback_on_error,
                 edit_modes=edit_modes,
                 sdedit_t_starts=sdedit_t_starts,
                 repaint_m_min=repaint_m_min,

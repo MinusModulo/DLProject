@@ -131,7 +131,13 @@ def _energy_flow_score(a_level: float, b_level: float, mode: str) -> float:
     return float(max(low_to_high, 0.85 * low_to_low, 0.55 * balanced))
 
 
-def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compatibility", gap_beats: int | None = None) -> dict:
+def score_cut_pairs(
+    session_dir: str | Path,
+    top_k: int = 5,
+    mode: str = "compatibility",
+    gap_beats: int | None = None,
+    context_window_seconds: float = 4.0,
+) -> dict:
     session_dir = Path(session_dir)
     out = ensure_dir(session_dir / "phrase_pairs")
     a_cuts = [c for c in read_json(session_dir / "cut" / "A_selected_cuts.json", {}).get("candidates", []) if c.get("status") == "accepted"]
@@ -147,6 +153,14 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
     a_energy = _energy_metrics(session_dir, "A", a_cuts, "A_out")
     b_energy = _energy_metrics(session_dir, "B", b_cuts, "B_in")
     fixed_gap_beats = int(gap_beats) if gap_beats is not None else None
+    feature_cache: dict[tuple[str, float, float], float] = {}
+
+    def context_energy(song: str, start: float, end: float) -> float:
+        key = (song, round(float(start), 3), round(float(end), 3))
+        if key not in feature_cache:
+            feature_cache[key] = _energy(_source_audio_for_energy(session_dir, song), max(0.0, start), max(0.0, end))
+        return feature_cache[key]
+
     for a in a_cuts:
         for b in b_cuts:
             beat = max(0.0, 1.0 - (a.get("distance_to_nearest_beat", 999.0) + b.get("distance_to_nearest_beat", 999.0)) / 1.0)
@@ -164,10 +178,19 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
             b_level = float(b_energy.get(b["id"], {}).get("edge_energy_level", 0.5))
             flow = _energy_flow_score(a_level, b_level, mode)
             label_flow = 1.0 - abs(_label_hint(a.get("structure_label", "")) - _label_hint(b.get("structure_label", "")))
+            w = float(context_window_seconds)
+            a_before = context_energy("A", float(a["cut_time"]) - w, float(a["cut_time"]))
+            a_after = context_energy("A", float(a["cut_time"]), float(a["cut_time"]) + w)
+            b_before = context_energy("B", float(b["cut_time"]) - w, float(b["cut_time"]))
+            b_after = context_energy("B", float(b["cut_time"]), float(b["cut_time"]) + w)
+            before_context = max(0.0, 1.0 - abs(a_before - b_before) / max(a_before, b_before, 1e-6))
+            after_context = max(0.0, 1.0 - abs(a_after - b_after) / max(a_after, b_after, 1e-6))
+            direct_transition_context = max(0.0, 1.0 - abs(a_before - b_after) / max(a_before, b_after, 1e-6))
+            context_continuity = float((before_context + after_context + direct_transition_context) / 3.0)
             if mode == "compatibility":
-                score = 0.18 * beat + 0.16 * tempo + 0.12 * key + 0.16 * melody + 0.14 * energy + 0.22 * vocal_boundary + 0.02 * embedding
+                score = 0.16 * beat + 0.14 * tempo + 0.11 * key + 0.14 * melody + 0.12 * energy + 0.20 * vocal_boundary + 0.03 * embedding + 0.10 * context_continuity
             else:
-                score = 0.14 * beat + 0.14 * tempo + 0.12 * key + 0.12 * melody + 0.26 * flow + 0.12 * vocal_boundary + 0.08 * energy + 0.02 * label_flow
+                score = 0.13 * beat + 0.13 * tempo + 0.10 * key + 0.10 * melody + 0.24 * flow + 0.11 * vocal_boundary + 0.07 * energy + 0.02 * label_flow + 0.10 * context_continuity
             pair = {
                 "pair_id": f"pair_{len(rows):03d}",
                 "A_cut_id": a["id"],
@@ -187,6 +210,11 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
                     "A_edge_energy": a_level,
                     "B_edge_energy": b_level,
                     "label_flow": float(label_flow),
+                    "before_context": float(before_context),
+                    "after_context": float(after_context),
+                    "direct_transition_context": float(direct_transition_context),
+                    "context_continuity": float(context_continuity),
+                    "context_window_seconds": float(context_window_seconds),
                 },
                 "score_mode": mode,
                 "tempo_alignment": tempo_info,
@@ -217,6 +245,11 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
             "A_edge_energy",
             "B_edge_energy",
             "label_flow",
+            "before_context",
+            "after_context",
+            "direct_transition_context",
+            "context_continuity",
+            "context_window_seconds",
             "recommended_gap_mode",
             "recommended_gap_beats",
             "recommended_gap_bars",

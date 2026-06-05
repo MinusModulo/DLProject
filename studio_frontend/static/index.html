@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VocalBridge Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <h1>VocalBridge Studio</h1>
+        <p id="projectLabel">No project loaded</p>
+      </div>
+      <div class="status" id="statusText">boundary edit mode</div>
+    </header>
+
+    <section class="toolbar">
+      <label class="upload-field"><span>Song A</span><input id="songA" type="file" accept="audio/*" /></label>
+      <label class="upload-field"><span>Song B</span><input id="songB" type="file" accept="audio/*" /></label>
+      <button id="uploadBtn">Upload</button>
+      <button id="analyzeBtn" disabled>Analyze v10 boundaries</button>
+      <label>Snap
+        <select id="snapMode">
+          <option value="none">Free</option>
+          <option value="beat">Nearest beat</option>
+          <option value="downbeat">Nearest bar/downbeat</option>
+          <option value="segment">Nearest boundary</option>
+        </select>
+      </label>
+      <div class="snap-readout" id="snapReadout">Snap off</div>
+      <label><input id="stopAtNext" type="checkbox" checked /> stop at next cut</label>
+    </section>
+
+    <section class="workspace">
+      <div class="track" data-song="A">
+        <div class="track-head"><strong>Song A out point</strong><span id="timeA">--</span></div>
+        <div class="transport-row">
+          <audio id="audioA" controls></audio>
+        </div>
+        <canvas id="waveA" width="1200" height="220"></canvas>
+        <div class="legend"><span class="legend-beat"></span> beat <span class="legend-downbeat"></span> downbeat <span class="legend-cut"></span> candidate <span class="legend-active"></span> active point <span id="zoomA" class="zoom-info">Wheel zoom, Shift/right-drag pan, double-click reset</span></div>
+        <div class="track-cuts">
+          <div class="panel-title">
+            <h2>Song A exit candidates</h2>
+            <div class="cut-actions">
+              <button id="addCutA">Add at playhead</button>
+              <button id="deleteCutA" class="danger">Delete selected</button>
+            </div>
+          </div>
+          <div id="cutListA" class="cut-list"></div>
+        </div>
+      </div>
+
+      <div class="track" data-song="B">
+        <div class="track-head"><strong>Song B in point</strong><span id="timeB">--</span></div>
+        <div class="transport-row">
+          <audio id="audioB" controls></audio>
+        </div>
+        <canvas id="waveB" width="1200" height="220"></canvas>
+        <div class="legend"><span class="legend-beat"></span> beat <span class="legend-downbeat"></span> downbeat <span class="legend-cut"></span> candidate <span class="legend-active"></span> active point <span id="zoomB" class="zoom-info">Wheel zoom, Shift/right-drag pan, double-click reset</span></div>
+        <div class="track-cuts">
+          <div class="panel-title">
+            <h2>Song B entry candidates</h2>
+            <div class="cut-actions">
+              <button id="addCutB">Add at playhead</button>
+              <button id="deleteCutB" class="danger">Delete selected</button>
+            </div>
+          </div>
+          <div id="cutListB" class="cut-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <label>A pre-roll seconds <input id="aPre" type="number" min="1" max="60" step="0.5" value="12" /></label>
+      <label>B post-roll seconds <input id="bPost" type="number" min="1" max="60" step="0.5" value="12" /></label>
+      <label>Extra gap seconds <input id="gap" type="number" min="0" max="16" step="0.1" value="0" /></label>
+      <button id="generateBtn" disabled>Generate AnyAccomp</button>
+    </section>
+
+    <section class="outputs">
+      <div>
+        <h2>Generated audio</h2>
+        <div id="stemsList" class="stems-list"></div>
+        <div class="generated-grid">
+          <div class="generated-item">
+            <strong>Transition clip</strong>
+            <audio id="transitionAudio" controls></audio>
+            <a id="transitionDownload" class="download" href="#" download>Save transition</a>
+          </div>
+          <div class="generated-item">
+            <strong>Full song</strong>
+            <audio id="fullSongAudio" controls></audio>
+            <a id="fullSongDownload" class="download" href="#" download>Save full song</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

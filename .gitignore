@@ -71,3 +71,10 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Local run artifacts
+cache/
+logs/
+*_backup_*/
+*.backup_*
+nofallback_backup_*/

@@ -215,7 +215,7 @@ torch.hub.load_state_dict_from_url(
 PY
 ```
 
-If AnyAccomp is not available, full pipeline generation fails instead of exporting synthetic accompaniment.
+Fallback generation is disabled by default. Missing AnyAccomp, RoFormer, checkpoints, or model weights should surface as hard errors instead of producing demo audio. Keep `configs/default.yaml` with `separation.fallback_center_extract: false` and `generation.anyaccomp_fallback_on_error: false` for production runs.
 
 ## Structure-Aware Cut Selection
 
@@ -242,6 +242,17 @@ For debugging, you can still force a fixed beat gap:
 --gap-beats 2   # two beats
 --gap-beats 4   # one 4/4 bar
 ```
+
+## Studio Frontend
+
+A lightweight browser UI is available in `studio_frontend/` for manual A/B cut selection and AnyAccomp generation from the same project code. Run it from the verified remote environment:
+
+```bash
+cd /root/shared-nvme/dlproject_work/DLProject
+/root/DLProject_pipeline_run/.run_venv/bin/python studio_frontend/app.py --host 0.0.0.0 --port 7870
+```
+
+The frontend serves static HTML/CSS/JS directly from Python; no Node build step is required. `Analyze` runs normalization, RoFormer separation, vocal cleanup, beat/melody extraction, and the v10 boundary model. `Generate AnyAccomp` calls the real AnyAccomp backend with `fallback_on_error=False`; if required assets or imports are missing, the job fails instead of writing fallback accompaniment. See `studio_frontend/README.md` for the endpoint workflow and output paths.
 
 ## AnyAccomp Editing Experiments
 

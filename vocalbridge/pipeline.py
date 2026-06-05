@@ -39,6 +39,7 @@ def run_pipeline(
     transition_score: str | None = None,
     gap_beats: int | None = None,
     top_k: int | None = None,
+    context_window_seconds: float | None = None,
     structure_model: str | None = None,
     structure_cache: str | Path | None = None,
     device: str | None = None,
@@ -55,6 +56,7 @@ def run_pipeline(
     transition_score = transition_score or score_cfg.get("mode", "compatibility")
     gap_beats = gap_beats if gap_beats is not None else score_cfg.get("gap_beats")
     top_k = int(top_k if top_k is not None else score_cfg.get("top_k", cfg.get("session", {}).get("candidate_limit", 5)))
+    context_window_seconds = float(context_window_seconds if context_window_seconds is not None else score_cfg.get("context_window_seconds", 4.0))
     structure_model = structure_model or structure_cfg.get("model", "harmonix-all")
     structure_cache = structure_cache or structure_cfg.get("cache_dir")
     separation_model = separation_model or sep_cfg.get("model", "mel_band_roformer_4stems_large")
@@ -71,6 +73,7 @@ def run_pipeline(
             "top_k": top_k,
             "separation_model": separation_model,
             "generation_backend": backend,
+            "context_window_seconds": context_window_seconds,
         },
     )
     prepare_inputs(song_a, song_b, session_dir, sr=int(audio_cfg.get("sample_rate", 44100)))
@@ -102,7 +105,13 @@ def run_pipeline(
         select_session_vocal_cutpoints(session_dir)
     else:
         raise ValueError(f"Unknown cut_selector: {cut_selector}")
-    score_cut_pairs(session_dir, top_k=top_k, mode=transition_score, gap_beats=gap_beats)
+    score_cut_pairs(
+        session_dir,
+        top_k=top_k,
+        mode=transition_score,
+        gap_beats=gap_beats,
+        context_window_seconds=context_window_seconds,
+    )
     candidate_dirs = stitch_vocals(session_dir)
     if not candidate_dirs:
         raise RuntimeError(f"No stitched vocal candidates were produced for {session_dir}")
@@ -114,6 +123,7 @@ def run_pipeline(
         device=device or cfg.get("generation", {}).get("anyaccomp_device", "cuda"),
         n_timesteps=int(cfg.get("generation", {}).get("anyaccomp_n_timesteps", 50)),
         cfg=float(cfg.get("generation", {}).get("anyaccomp_cfg", 3.0)),
+        fallback_on_error=bool(cfg.get("generation", {}).get("anyaccomp_fallback_on_error", False)),
     )
     if not sample_dirs:
         raise RuntimeError(f"No accompaniment samples were produced for {session_dir}")

@@ -914,6 +914,17 @@ def build_init_accompaniment_audio(
     if b_seg.shape[1] != channels:
         b_seg = np.repeat(b_seg, channels, axis=1)
     gap = np.zeros((int(round(gap_seconds * sr)), channels), dtype=np.float32)
+    drum_guide_used = False
+    guide_path = candidate_dir / "transition_drum_guide.wav"
+    if guide_path.exists() and len(gap):
+        guide, _ = read_audio(guide_path, target_sr=sr)
+        if guide.shape[1] != channels:
+            guide = np.repeat(guide.mean(axis=1, keepdims=True), channels, axis=1)
+        if len(guide) >= len(gap):
+            gap = guide[: len(gap)].astype(np.float32)
+        else:
+            gap[: len(guide)] = guide.astype(np.float32)
+        drum_guide_used = True
     init_audio = normalize_peak(np.concatenate([a_seg, gap, b_seg], axis=0), 0.95)
     out_path = Path(out_wav) if out_wav is not None else candidate_dir / "edit" / "init_audio.wav"
     write_audio(out_path, init_audio, sr)
@@ -924,6 +935,8 @@ def build_init_accompaniment_audio(
         "A_phrase": {"start": a_start, "end": a_end},
         "B_phrase": {"start": b_start, "end": b_end},
         "gap_seconds": gap_seconds,
+        "drum_guide_used": drum_guide_used,
+        "drum_guide_path": str(guide_path) if drum_guide_used else None,
         "duration": len(init_audio) / sr,
     }
 

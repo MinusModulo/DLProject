@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio_io import cut_audio, ensure_dir, fade, read_audio, read_json, write_audio, write_json
+from .drum_guide import build_transition_drum_guide
 from .vocal_cleanup import cleaned_vocal_path
 
 
@@ -211,6 +212,19 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
         channels = a_audio.shape[1]
         gap = np.zeros((int(round(sr * gap_seconds)), channels), dtype=np.float32)
         stitched = np.concatenate([a_seg, gap, b_seg], axis=0)
+        drum_guide = build_transition_drum_guide(
+            session_dir,
+            cand,
+            a_cut_time=float(a["cut_time"]),
+            b_cut_time=float(b["cut_time"]),
+            a_phrase_seconds=len(a_seg) / sr,
+            b_phrase_seconds=len(b_seg) / sr,
+            gap_seconds=gap_seconds,
+            transition_bpm=transition_bpm,
+            gap_beats=gap_beats,
+            target_sr=sr,
+            channels=channels,
+        )
         click = _click_track(len(stitched), sr, bpm_a)
         if channels > 1:
             click = np.repeat(click, channels, axis=1)
@@ -258,6 +272,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
                 "pitch_shift_B": pair.get("recommended_pitch_shift_B", 0),
                 "stretch_ratio_B": pair.get("recommended_stretch_ratio_B", 1.0),
                 "tempo_alignment": pair.get("tempo_alignment", {}),
+                "drum_guide": drum_guide,
                 "vocal_sources": {"A": str(a_source), "B": str(b_source)},
                 "rejected_candidates": {
                     "A": str(session_dir / "cut" / "A_vocal_cut_candidates.json"),
