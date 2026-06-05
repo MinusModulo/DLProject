@@ -215,7 +215,7 @@ Use these only when debugging a failed full run:
 python scripts/03a_extract_beat_grid.py --session outputs/sessions/<session_id>
 python scripts/03b_propose_music_boundaries.py --session outputs/sessions/<session_id>
 python scripts/03c_select_vocal_cutpoints.py --session outputs/sessions/<session_id>
-python scripts/04c_score_cut_pairs.py --session outputs/sessions/<session_id> --mode compatibility --gap-beats 4 --top-k 5
+python scripts/04c_score_cut_pairs.py --session outputs/sessions/<session_id> --mode compatibility --top-k 5
 python scripts/05_stitch_vocals.py --session outputs/sessions/<session_id>
 python scripts/06_generate_accompaniment.py --session outputs/sessions/<session_id> --backend anyaccomp --samples-per-vocal 1 --device cuda
 python scripts/07_mix_candidates.py --session outputs/sessions/<session_id>
@@ -242,7 +242,6 @@ python scripts/run_full_pipeline.py \
   --session outputs/sessions/structure_demo \
   --cut-selector structure \
   --transition-score energy_flow \
-  --gap-beats 0 \
   --top-k 20 \
   --backend anyaccomp \
   --samples-per-vocal 1 \

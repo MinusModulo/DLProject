@@ -31,6 +31,146 @@ def _click_track(length: int, sr: int, bpm: float, start_seconds: float = 0.0) -
     return audio
 
 
+def _mono(audio: np.ndarray) -> np.ndarray:
+    return audio[:, 0] if audio.shape[1] == 1 else np.mean(audio, axis=1)
+
+
+def _activity_edges(audio: np.ndarray, sr: int, start: float, end: float, frame_s: float = 0.05) -> dict:
+    duration = max(0.0, float(end) - float(start))
+    i0 = max(0, int(round(float(start) * sr)))
+    i1 = min(len(audio), int(round(float(end) * sr)))
+    seg = _mono(audio[i0:i1]) if i1 > i0 else np.zeros(0, dtype=np.float32)
+    if len(seg) == 0 or duration <= 0.0:
+        return {
+            "first_active_seconds": None,
+            "last_active_seconds": None,
+            "leading_silence_seconds": duration,
+            "trailing_silence_seconds": duration,
+            "active_threshold": 0.0,
+        }
+    frame = max(1, int(round(sr * frame_s)))
+    rms_vals = np.asarray(
+        [float(np.sqrt(np.mean(seg[i : i + frame] ** 2))) for i in range(0, len(seg), frame)],
+        dtype=np.float32,
+    )
+    abs_seg = np.abs(seg)
+    rms = float(np.sqrt(np.mean(seg**2)))
+    threshold = max(1e-6, min(float(np.percentile(abs_seg, 65)), max(rms * 0.35, 1e-6)))
+    active = rms_vals > threshold
+    min_run = max(1, int(round(0.12 / frame_s)))
+    if len(active) >= min_run:
+        active = np.convolve(active.astype(np.int32), np.ones(min_run, dtype=np.int32), mode="same") >= min_run
+    idx = np.flatnonzero(active)
+    if len(idx) == 0:
+        return {
+            "first_active_seconds": None,
+            "last_active_seconds": None,
+            "leading_silence_seconds": duration,
+            "trailing_silence_seconds": duration,
+            "active_threshold": float(threshold),
+        }
+    first = min(duration, float(idx[0]) * frame_s)
+    last = min(duration, float(idx[-1] + 1) * frame_s)
+    return {
+        "first_active_seconds": first,
+        "last_active_seconds": last,
+        "leading_silence_seconds": max(0.0, first),
+        "trailing_silence_seconds": max(0.0, duration - last),
+        "active_threshold": float(threshold),
+    }
+
+
+def _refine_phrase_edge(
+    audio: np.ndarray,
+    sr: int,
+    start: float,
+    end: float,
+    role: str,
+    *,
+    notes: list[dict] | None = None,
+    max_tail_extension_s: float = 0.80,
+    release_s: float = 0.10,
+    sustained_release_s: float = 0.18,
+    b_preroll_s: float = 0.08,
+) -> tuple[np.ndarray, dict]:
+    song_duration = len(audio) / sr
+    original_start = max(0.0, float(start))
+    original_end = min(song_duration, float(end))
+    if role == "A":
+        search_end = min(song_duration, original_end + max_tail_extension_s)
+        search_edges = _activity_edges(audio, sr, original_start, search_end)
+        sustained_note_end = None
+        for note in notes or []:
+            note_start = float(note.get("start", 0.0))
+            note_end = float(note.get("end", 0.0))
+            if note_start <= original_end + 0.08 and note_end > original_end + 0.35:
+                sustained_note_end = max(float(sustained_note_end or 0.0), note_end)
+        long_tail = sustained_note_end is not None
+        if search_edges["last_active_seconds"] is None:
+            refined_start, refined_end = original_start, original_end
+        elif long_tail:
+            active_end_abs = original_start + float(search_edges["last_active_seconds"])
+            if sustained_note_end is not None:
+                active_end_abs = max(active_end_abs, min(search_end, sustained_note_end))
+            refined_start = original_start
+            refined_end = min(search_end, max(active_end_abs + sustained_release_s, original_end + release_s))
+        else:
+            active_end_abs = original_start + float(search_edges["last_active_seconds"])
+            refined_start = original_start
+            if active_end_abs < original_end:
+                refined_end = min(original_end, max(active_end_abs + release_s, original_start + 0.5))
+            else:
+                refined_end = min(search_end, original_end + release_s)
+    else:
+        search_start = max(0.0, original_start - 0.50)
+        search_edges = _activity_edges(audio, sr, search_start, original_end)
+        if search_edges["first_active_seconds"] is None:
+            refined_start, refined_end = original_start, original_end
+        else:
+            active_start_abs = search_start + float(search_edges["first_active_seconds"])
+            refined_start = max(search_start, active_start_abs - b_preroll_s)
+            refined_end = original_end
+            if refined_end - refined_start < min(4.0, original_end - search_start):
+                refined_start = max(search_start, refined_end - min(4.0, original_end - search_start))
+    refined_start = max(0.0, min(refined_start, song_duration))
+    refined_end = max(refined_start, min(refined_end, song_duration))
+    seg = fade(cut_audio(audio, sr, refined_start, refined_end), sr, fade_seconds=0.06)
+    final_edges = _activity_edges(audio, sr, refined_start, refined_end)
+    return seg, {
+        "start": float(refined_start),
+        "end": float(refined_end),
+        "duration": float(len(seg) / sr),
+        "original_start": float(original_start),
+        "original_end": float(original_end),
+        "edge_refinement": {
+            **final_edges,
+            "role": role,
+            "max_tail_extension_seconds": max_tail_extension_s if role == "A" else 0.0,
+            "release_seconds": release_s if role == "A" else 0.0,
+            "sustained_release_seconds": sustained_release_s if role == "A" else 0.0,
+            "sustained_note_end": sustained_note_end if role == "A" else None,
+            "long_tail_detected": bool(long_tail) if role == "A" else False,
+            "b_preroll_seconds": b_preroll_s if role == "B" else 0.0,
+        },
+    }
+
+
+def _vocal_edge_gap(a_phrase: dict, b_phrase: dict, target_s: float = 0.25, max_gap_s: float = 0.50) -> dict:
+    a_edge = a_phrase.get("edge_refinement", {})
+    b_edge = b_phrase.get("edge_refinement", {})
+    a_tail = float(a_edge.get("trailing_silence_seconds", 0.0) or 0.0)
+    b_lead = float(b_edge.get("leading_silence_seconds", 0.0) or 0.0)
+    explicit_gap = float(np.clip(target_s - a_tail - b_lead, 0.0, max_gap_s))
+    return {
+        "gap_mode": "vocal_edge_dynamic",
+        "gap_seconds": explicit_gap,
+        "target_vocal_gap_seconds": float(target_s),
+        "estimated_vocal_gap_seconds": float(a_tail + explicit_gap + b_lead),
+        "A_trailing_silence_seconds": a_tail,
+        "B_leading_silence_seconds": b_lead,
+    }
+
+
 def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
     pairs = read_json(session_dir / "phrase_pairs" / "selected_cut_pairs.json", [])
     if not pairs:
@@ -41,6 +181,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
     b_audio, _ = read_audio(b_source, target_sr=sr)
     a_beats = read_json(session_dir / "beat" / "A_beats.json", {})
     b_beats = read_json(session_dir / "beat" / "B_beats.json", {})
+    a_notes = read_json(session_dir / "melody" / "A_basic_pitch_notes.json", {}).get("notes", [])
     bpm_a = float(a_beats.get("bpm") or 120.0)
     cand_paths = []
     for idx, pair in enumerate(pairs):
@@ -49,14 +190,24 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
         b = pair["B_cut"]
         transition_bpm = float(pair.get("recommended_transition_bpm") or bpm_a or 120.0)
         beat_seconds = 60.0 / max(transition_bpm, 1e-6)
-        if "recommended_gap_beats" in pair:
-            gap_beats = max(0, int(pair.get("recommended_gap_beats", 4)))
+        a_seg, a_phrase = _refine_phrase_edge(a_audio, sr, a["phrase_start"], a["cut_time"], "A", notes=a_notes)
+        b_seg, b_phrase = _refine_phrase_edge(b_audio, sr, b["cut_time"], b["phrase_end"], "B")
+        if pair.get("recommended_gap_mode") == "fixed_beats":
+            gap_beats = max(0.0, float(pair.get("recommended_gap_beats", 0)))
+            gap_seconds = gap_beats * beat_seconds
+            gap_info = {
+                "gap_mode": "fixed_beats",
+                "gap_seconds": gap_seconds,
+                "target_vocal_gap_seconds": None,
+                "estimated_vocal_gap_seconds": None,
+                "A_trailing_silence_seconds": a_phrase["edge_refinement"]["trailing_silence_seconds"],
+                "B_leading_silence_seconds": b_phrase["edge_refinement"]["leading_silence_seconds"],
+            }
         else:
-            gap_beats = max(0, int(round(float(pair.get("recommended_gap_bars", 1)) * 4)))
-        gap_bars = gap_beats / 4.0
-        gap_seconds = gap_beats * beat_seconds
-        a_seg = fade(cut_audio(a_audio, sr, a["phrase_start"], a["cut_time"]), sr)
-        b_seg = fade(cut_audio(b_audio, sr, b["cut_time"], b["phrase_end"]), sr)
+            gap_info = _vocal_edge_gap(a_phrase, b_phrase)
+            gap_seconds = float(gap_info["gap_seconds"])
+            gap_beats = gap_seconds / max(beat_seconds, 1e-6)
+        gap_bars = gap_seconds / max(4.0 * beat_seconds, 1e-6)
         channels = a_audio.shape[1]
         gap = np.zeros((int(round(sr * gap_seconds)), channels), dtype=np.float32)
         stitched = np.concatenate([a_seg, gap, b_seg], axis=0)
@@ -75,6 +226,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
             "gap_bars": gap_bars,
             "gap_beats": gap_beats,
             "gap_seconds": gap_seconds,
+            **gap_info,
             "beat_seconds": beat_seconds,
             "A_beat_backend": a_beats.get("backend"),
             "B_beat_backend": b_beats.get("backend"),
@@ -94,13 +246,14 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
                 "B_bar_time": b.get("bar_time"),
                 "A_cut_time": a.get("cut_time"),
                 "B_cut_time": b.get("cut_time"),
-                "A_phrase": {"start": a["phrase_start"], "end": a["cut_time"], "phrase_content": a.get("phrase_content", {})},
-                "B_phrase": {"start": b["cut_time"], "end": b["phrase_end"], "phrase_content": b.get("phrase_content", {})},
+                "A_phrase": {**a_phrase, "phrase_content": a.get("phrase_content", {})},
+                "B_phrase": {**b_phrase, "phrase_content": b.get("phrase_content", {})},
                 "distance_to_beat": {"A": a.get("distance_to_nearest_beat"), "B": b.get("distance_to_nearest_beat")},
                 "gap_bars": gap_bars,
                 "gap_beats": gap_beats,
                 "gap_seconds": gap_seconds,
-                "beat_aligned": True,
+                **gap_info,
+                "beat_aligned": gap_info["gap_mode"] == "fixed_beats",
                 "target_bpm": transition_bpm,
                 "pitch_shift_B": pair.get("recommended_pitch_shift_B", 0),
                 "stretch_ratio_B": pair.get("recommended_stretch_ratio_B", 1.0),

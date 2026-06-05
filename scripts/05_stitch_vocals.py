@@ -11,7 +11,7 @@ def main() -> None:
     p.add_argument("--session", required=True)
     p.add_argument("--config", default="configs/default.yaml")
     p.add_argument("--bpm", type=float, default=120.0)
-    p.add_argument("--gap-beats", type=int, nargs="+", default=[4])
+    p.add_argument("--gap-beats", type=int, nargs="+", default=[0])
     args = p.parse_args()
     stitch_vocals(args.session, gap_beats=tuple(args.gap_beats), bpm=args.bpm)
 

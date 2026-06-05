@@ -76,7 +76,6 @@ python scripts/run_full_pipeline.py \
   --session outputs/sessions/structure_demo \
   --cut-selector structure \
   --transition-score energy_flow \
-  --gap-beats 1 \
   --top-k 20 \
   --backend anyaccomp \
   --samples-per-vocal 1
@@ -231,7 +230,12 @@ The `structure` selector does the following:
 
 `04c_score_cut_pairs.py --mode energy_flow` treats labels as weak hints only. The main score uses edge energy, chroma/key compatibility, tempo compatibility, melody proximity, boundary quality, and the requested energy flow. For medley transitions, `--mode low_to_high` or `--mode low_to_low` is often more natural than direct chorus-to-chorus matching.
 
-The gap length is controlled in beats:
+By default the stitched bridge uses dynamic vocal-edge spacing: it trims long
+silence before B's first vocal, preserves a short release after A's last vocal,
+and inserts only enough explicit gap to keep the estimated vocal-to-vocal gap
+near 0.25 seconds.
+
+For debugging, you can still force a fixed beat gap:
 
 ```bash
 --gap-beats 1   # one beat of empty bridge between stitched vocal phrases

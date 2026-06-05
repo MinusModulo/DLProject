@@ -146,7 +146,7 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
     tempo_info = _tempo_alignment(bpm_a, bpm_b)
     a_energy = _energy_metrics(session_dir, "A", a_cuts, "A_out")
     b_energy = _energy_metrics(session_dir, "B", b_cuts, "B_in")
-    recommended_gap_beats = int(gap_beats) if gap_beats is not None else 4
+    fixed_gap_beats = int(gap_beats) if gap_beats is not None else None
     for a in a_cuts:
         for b in b_cuts:
             beat = max(0.0, 1.0 - (a.get("distance_to_nearest_beat", 999.0) + b.get("distance_to_nearest_beat", 999.0)) / 1.0)
@@ -190,8 +190,9 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
                 },
                 "score_mode": mode,
                 "tempo_alignment": tempo_info,
-                "recommended_gap_bars": float(recommended_gap_beats) / 4.0,
-                "recommended_gap_beats": recommended_gap_beats,
+                "recommended_gap_mode": "fixed_beats" if fixed_gap_beats is not None else "vocal_edge_dynamic",
+                "recommended_gap_bars": float(fixed_gap_beats or 0) / 4.0,
+                "recommended_gap_beats": float(fixed_gap_beats or 0),
                 "recommended_transition_bpm": float(tempo_info["transition_bpm"]),
                 "recommended_stretch_ratio_B": float(tempo_info["stretch_ratio_B"]),
                 "recommended_pitch_shift_B": 0,
@@ -216,6 +217,7 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
             "A_edge_energy",
             "B_edge_energy",
             "label_flow",
+            "recommended_gap_mode",
             "recommended_gap_beats",
             "recommended_gap_bars",
             "recommended_stretch_ratio_B",
@@ -231,6 +233,7 @@ def score_cut_pairs(session_dir: str | Path, top_k: int = 5, mode: str = "compat
                     "B_cut_id": row["B_cut_id"],
                     "score": row["score"],
                     **row["breakdown"],
+                    "recommended_gap_mode": row["recommended_gap_mode"],
                     "recommended_gap_beats": row["recommended_gap_beats"],
                     "recommended_gap_bars": row["recommended_gap_bars"],
                     "recommended_stretch_ratio_B": row["recommended_stretch_ratio_B"],

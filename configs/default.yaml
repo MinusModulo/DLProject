@@ -36,7 +36,8 @@ structure:
 
 transition_scoring:
   mode: "compatibility"  # compatibility, energy_flow, low_to_high, low_to_low, balanced
-  gap_beats: 4
+  # null uses dynamic vocal-edge spacing in vocal_stitch.py.
+  gap_beats:
   top_k: 5
 
 stitch:
