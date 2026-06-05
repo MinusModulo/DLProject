@@ -271,7 +271,7 @@ def main() -> None:
             "B_phrase_mp3": str(dst / "B_phrase.mp3"),
             "stitched_vocal_mp3": str(dst / "stitched_vocal.mp3"),
             "generation_config": str(dst / "generation_config.json"),
-            "prompt2_ilvr_regeneration": str(dst / "prompt2_ilvr_regeneration.json"),
+            "prompt2_stem_regeneration": str(dst / "prompt2_stem_regeneration.json"),
             "prompt_seconds": args.prompt_seconds,
             "edit_modes": args.edit_modes,
             "edit_enabled": report["generation"]["edit_enabled"],
