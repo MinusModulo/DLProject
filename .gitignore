@@ -26,6 +26,7 @@ dist/
 outputs/
 runs/
 sessions/
+pipeline_run_artifacts/
 tmp/
 temp/
 *.log

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import _bootstrap  # noqa: F401
 import json
+from vocalbridge.audio_io import ffmpeg_exe
 
 
 def has_module(name: str) -> bool:
@@ -27,7 +28,8 @@ def main() -> None:
         torch_info = {"installed": False, "cuda": False, "error": str(exc)}
     report = {
         "python": sys.version,
-        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffmpeg": bool(ffmpeg_exe()),
+        "ffmpeg_path": ffmpeg_exe(),
         "torch": torch_info,
         "demucs": has_module("demucs"),
         "basic_pitch": has_module("basic_pitch"),

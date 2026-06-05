@@ -70,7 +70,7 @@ print("torch:", torch.__version__, "cuda runtime:", torch.version.cuda)
 PY
 ```
 
-The repo uses `static-ffmpeg` / Python audio libraries where possible, but having system `ffmpeg` installed is still useful:
+The repo automatically uses system `ffmpeg`, `static-ffmpeg`, or `imageio-ffmpeg` for compressed audio conversion. Having system `ffmpeg` installed is still useful for manual debugging:
 
 ```bash
 ffmpeg -version

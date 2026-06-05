@@ -73,6 +73,10 @@ def nearest_distance(values: np.ndarray, t: float) -> float:
 
 def estimate_beats(mono: np.ndarray, sr: int, duration: float) -> tuple[np.ndarray, float]:
     try:
+        import scipy.signal
+
+        if not hasattr(scipy.signal, "hann"):
+            scipy.signal.hann = scipy.signal.windows.hann
         import librosa
 
         y = mono.astype(np.float32)

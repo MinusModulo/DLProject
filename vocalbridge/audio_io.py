@@ -43,6 +43,8 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
 
 
 def command_exists(name: str) -> bool:
+    if name == "ffmpeg" and ffmpeg_exe() is not None:
+        return True
     try:
         import static_ffmpeg
 
@@ -50,6 +52,28 @@ def command_exists(name: str) -> bool:
     except Exception:
         pass
     return shutil.which(name) is not None
+
+
+def ffmpeg_exe() -> str | None:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import static_ffmpeg
+
+        static_ffmpeg.add_paths()
+        found = shutil.which("ffmpeg")
+        if found:
+            return found
+    except Exception:
+        pass
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        return str(exe) if exe else None
+    except Exception:
+        return None
 
 
 def _read_wav(path: Path) -> tuple[np.ndarray, int]:
@@ -119,8 +143,9 @@ def convert_audio(src: str | Path, dst: str | Path, sample_rate: int | None = 44
     src = Path(src).expanduser()
     dst = Path(dst)
     ensure_dir(dst.parent)
-    if command_exists("ffmpeg"):
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src)]
+    ffmpeg = ffmpeg_exe()
+    if ffmpeg:
+        cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src)]
         if sample_rate:
             cmd += ["-ar", str(sample_rate)]
         cmd += [str(dst)]
@@ -143,9 +168,10 @@ def convert_audio(src: str | Path, dst: str | Path, sample_rate: int | None = 44
 
 def export_mp3(src_wav: str | Path, dst_mp3: str | Path, bitrate: str = "192k") -> bool:
     ensure_dir(Path(dst_mp3).parent)
-    if command_exists("ffmpeg"):
+    ffmpeg = ffmpeg_exe()
+    if ffmpeg:
         subprocess.run(
-            ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src_wav), "-b:a", bitrate, str(dst_mp3)],
+            [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src_wav), "-b:a", bitrate, str(dst_mp3)],
             check=True,
         )
         return True

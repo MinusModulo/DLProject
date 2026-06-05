@@ -122,6 +122,10 @@ def _downbeats_payload(song_id: str, backend: str, beat_times: list[float], infe
 
 def _extract_librosa(audio_path: Path) -> tuple[list[float], float | None, dict[str, Any]]:
     if _module_available("librosa"):
+        import scipy.signal
+
+        if not hasattr(scipy.signal, "hann"):
+            scipy.signal.hann = scipy.signal.windows.hann
         import librosa
 
         y, sr = librosa.load(str(audio_path), sr=22050, mono=True)
