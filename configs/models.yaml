@@ -13,10 +13,6 @@ demucs:
   command: "python -m demucs.separate -n htdemucs_ft"
   supported_models: ["htdemucs", "htdemucs_ft", "htdemucs_6s"]
 
-basic_pitch:
-  official_repo: "https://github.com/spotify/basic-pitch"
-  install: "pip install basic-pitch"
-
 cue_detr:
   official_repo: "https://github.com/eth-disco/cue-detr"
   hf_model_id: "disco-eth/cue-detr"

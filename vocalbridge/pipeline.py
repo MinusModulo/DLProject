@@ -7,15 +7,12 @@ from pathlib import Path
 from .audio_io import convert_audio, ensure_dir, export_mp3, load_config, read_audio, write_audio, write_json
 from .beat_grid import beat_grid_qa, extract_beat_grid
 from .candidate_generation import generate_accompaniments
-from .melody import extract_melody, melody_qa
-from .music_boundary import propose_session_music_boundaries
 from .mix_master import mix_candidates
 from .pairwise_cut_scorer import score_cut_pairs
 from .ranker import rank_candidates
 from .separation import separate_song, separation_qa
-from .structure_cut_selector import select_session_structure_cutpoints
+from .v10_cut_selector import select_session_v10_cutpoints
 from .vocal_cleanup import cleaned_vocal_path, cleanup_session_vocals
-from .vocal_cut_selector import select_session_vocal_cutpoints
 from .vocal_stitch import stitch_vocals
 
 
@@ -40,8 +37,6 @@ def run_pipeline(
     gap_beats: int | None = None,
     top_k: int | None = None,
     context_window_seconds: float | None = None,
-    structure_model: str | None = None,
-    structure_cache: str | Path | None = None,
     device: str | None = None,
     separation_model: str | None = None,
 ) -> dict:
@@ -51,14 +46,11 @@ def run_pipeline(
     sep_cfg = cfg.get("separation", {})
     cut_cfg = cfg.get("cut_selection", {})
     score_cfg = cfg.get("transition_scoring", {})
-    structure_cfg = cfg.get("structure", {})
-    cut_selector = cut_selector or cut_cfg.get("selector", "beat")
+    cut_selector = cut_selector or cut_cfg.get("selector", "v10_role_head")
     transition_score = transition_score or score_cfg.get("mode", "compatibility")
     gap_beats = gap_beats if gap_beats is not None else score_cfg.get("gap_beats")
     top_k = int(top_k if top_k is not None else score_cfg.get("top_k", cfg.get("session", {}).get("candidate_limit", 5)))
     context_window_seconds = float(context_window_seconds if context_window_seconds is not None else score_cfg.get("context_window_seconds", 4.0))
-    structure_model = structure_model or structure_cfg.get("model", "harmonix-all")
-    structure_cache = structure_cache or structure_cfg.get("cache_dir")
     separation_model = separation_model or sep_cfg.get("model", "mel_band_roformer_4stems_large")
     write_json(
         session_dir / "run_metadata.json",
@@ -85,26 +77,11 @@ def run_pipeline(
         )
     separation_qa(session_dir)
     cleanup_session_vocals(session_dir)
-    for song in ("A", "B"):
-        extract_melody(cleaned_vocal_path(session_dir, song), song, session_dir)
-    melody_qa(session_dir)
     beat_summaries = [extract_beat_grid(session_dir, song) for song in ("A", "B")]
     beat_grid_qa(session_dir, beat_summaries)
-    if cut_selector == "structure":
-        select_session_structure_cutpoints(
-            session_dir,
-            model_name=structure_model,
-            cache_dir=structure_cache,
-            device=device,
-            max_candidates=int(structure_cfg.get("max_candidates", 64)),
-            min_phrase_seconds=float(structure_cfg.get("min_phrase_seconds", 4.0)),
-            max_phrase_seconds=float(structure_cfg.get("max_phrase_seconds", 16.0)),
-        )
-    elif cut_selector == "beat":
-        propose_session_music_boundaries(session_dir)
-        select_session_vocal_cutpoints(session_dir)
-    else:
-        raise ValueError(f"Unknown cut_selector: {cut_selector}")
+    if cut_selector != "v10_role_head":
+        raise ValueError(f"Unknown cut_selector: {cut_selector}. Only v10_role_head is supported.")
+    select_session_v10_cutpoints(session_dir, device=device)
     score_cut_pairs(
         session_dir,
         top_k=top_k,

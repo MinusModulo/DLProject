@@ -113,7 +113,7 @@ def select_phrase_candidates(
     audio, sr = read_audio(vocal_path, mono=True)
     inst = _instrumental_reference(session_dir, song, sr)
     dur = audio_stats(audio, sr)["duration"]
-    notes = read_json(session_dir / "melody" / f"{song}_basic_pitch_notes.json", {}).get("notes", [])
+    notes = []
     cue = read_json(out / f"{song}_cue_detr_candidates.json", {}).get("candidates", [])
     spans = []
     if notes:
@@ -194,7 +194,7 @@ def select_phrase_candidates(
             "end_activity_ratio": end_activity,
             "leading_silence_seconds": leading_silence,
             **boundary_meta,
-            "melody_confidence": float(read_json(session_dir / "melody" / f"{song}_basic_pitch_notes.json", {}).get("mean_confidence", 0.0)),
+            "note_timing_confidence": 0.0,
         })
     non_silent = [
         c

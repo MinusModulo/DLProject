@@ -24,8 +24,6 @@ def score_phrase_pairs(session_dir: str | Path, top_n: int = 3) -> list[dict]:
     out = ensure_dir(session_dir / "phrase_pairs")
     a_cands = read_json(session_dir / "cue" / "A_phrase_candidates.json", {}).get("candidates", [])
     b_cands = read_json(session_dir / "cue" / "B_phrase_candidates.json", {}).get("candidates", [])
-    a_notes = read_json(session_dir / "melody" / "A_basic_pitch_notes.json", {}).get("notes", [])
-    b_notes = read_json(session_dir / "melody" / "B_basic_pitch_notes.json", {}).get("notes", [])
     rows = []
     for a in a_cands:
         for b in b_cands:
@@ -55,9 +53,7 @@ def score_phrase_pairs(session_dir: str | Path, top_n: int = 3) -> list[dict]:
                 continue
             ea = _energy(session_dir / "separation" / "A" / "vocals.wav", a["start"], a["end"])
             eb = _energy(session_dir / "separation" / "B" / "vocals.wav", b["start"], b["end"])
-            pa = _mean_pitch(a_notes, a["start"], a["end"])
-            pb = _mean_pitch(b_notes, b["start"], b["end"])
-            melody = max(0.0, 1.0 - abs(pa - pb) / 12.0)
+            melody = 0.5
             energy = max(0.0, 1.0 - abs(ea - eb) / max(ea, eb, 1e-6))
             duration = max(0.0, 1.0 - abs(a["duration"] - b["duration"]) / max(a["duration"], b["duration"], 1e-6))
             activity = (a["vocal_activity_ratio"] + b["vocal_activity_ratio"]) / 2

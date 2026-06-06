@@ -182,7 +182,6 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
     b_audio, _ = read_audio(b_source, target_sr=sr)
     a_beats = read_json(session_dir / "beat" / "A_beats.json", {})
     b_beats = read_json(session_dir / "beat" / "B_beats.json", {})
-    a_notes = read_json(session_dir / "melody" / "A_basic_pitch_notes.json", {}).get("notes", [])
     bpm_a = float(a_beats.get("bpm") or 120.0)
     cand_paths = []
     for idx, pair in enumerate(pairs):
@@ -191,7 +190,7 @@ def _stitch_cut_pairs(session_dir: Path) -> list[Path]:
         b = pair["B_cut"]
         transition_bpm = float(pair.get("recommended_transition_bpm") or bpm_a or 120.0)
         beat_seconds = 60.0 / max(transition_bpm, 1e-6)
-        a_seg, a_phrase = _refine_phrase_edge(a_audio, sr, a["phrase_start"], a["cut_time"], "A", notes=a_notes)
+        a_seg, a_phrase = _refine_phrase_edge(a_audio, sr, a["phrase_start"], a["cut_time"], "A")
         b_seg, b_phrase = _refine_phrase_edge(b_audio, sr, b["cut_time"], b["phrase_end"], "B")
         if pair.get("recommended_gap_mode") == "fixed_beats":
             gap_beats = max(0.0, float(pair.get("recommended_gap_beats", 0)))

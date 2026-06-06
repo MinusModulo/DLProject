@@ -2,7 +2,7 @@
 
 Training-free vocal medley prototype for stitching two songs into a short vocal-preserving transition.
 
-The pipeline separates two full mixes, cleans the vocal stems, extracts melody/beat information, selects vocal phrase cut points, stitches an A phrase plus a bridge gap plus a B phrase, generates accompaniment with AnyAccomp, mixes candidates, ranks them, and exports the best result.
+The pipeline separates two full mixes, cleans the vocal stems, extracts beat information, selects vocal phrase cut points with the in-house v10 boundary and role-head models, stitches an A phrase plus a bridge gap plus a B phrase, generates accompaniment with AnyAccomp, mixes candidates, ranks them, and exports the best result.
 
 Generated sessions and model artifacts are intentionally not tracked by Git.
 
@@ -24,7 +24,6 @@ See [docs/SETUP.md](docs/SETUP.md).
 ```text
 01_separate.py
 01b_cleanup_vocals.py
-02_extract_melody.py
 03a_extract_beat_grid.py
 03b_propose_music_boundaries.py
 03c_select_vocal_cutpoints.py  # beat or structure selector
@@ -52,7 +51,6 @@ Structure-aware cut-selection smoke test:
 python scripts/03c_select_vocal_cutpoints.py \
   --session outputs/sessions/<session_id> \
   --selector structure \
-  --structure-cache models/allinone \
   --device cuda \
   --max-candidates 64
 
@@ -100,25 +98,23 @@ Expected local layout when using structure-aware cut selection:
 
 ```text
 models/
-  allinone/
-    models--taejunkim--allinone/
 ```
 
 Install the structure-analysis packages:
 
 ```bash
-pip install allin1 beat-this
+pip install beat-this
 ```
 
-Download the All-In-One structure model cache:
+Download the the in-house v10 boundary model structure model cache:
 
 ```bash
 HF_ENDPOINT=https://hf-mirror.com \
 python - <<'PY'
 from huggingface_hub import snapshot_download
 snapshot_download(
-    repo_id="taejunkim/allinone",
-    local_dir="models/allinone",
+    repo_id="models/v10/best.pt",
+    local_dir="models/v10",
     local_dir_use_symlinks=False,
 )
 PY
@@ -146,12 +142,12 @@ The default `beat` selector is still available. The new `structure` selector plu
 
 The `structure` selector does the following:
 
-- uses All-In-One on separated stems to detect musical sections;
+- uses the in-house v10 boundary model on separated stems to detect musical sections;
 - uses vocal energy to move raw section boundaries away from active singing;
 - keeps beat distance as a score term without forcing every cut onto a downbeat;
 - emits many valid section candidates so pair scoring can compare all combinations.
 
-`04c_score_cut_pairs.py --mode energy_flow` treats labels as weak hints only. The main score uses edge energy, chroma/key compatibility, tempo compatibility, melody proximity, boundary quality, and the requested energy flow. For medley transitions, `--mode low_to_high` or `--mode low_to_low` is often more natural than direct chorus-to-chorus matching.
+`04c_score_cut_pairs.py --mode energy_flow` treats labels as weak hints only. The main score uses edge energy, chroma/key compatibility, tempo compatibility, boundary quality, and the requested energy flow. For medley transitions, `--mode low_to_high` or `--mode low_to_low` is often more natural than direct chorus-to-chorus matching.
 
 By default the stitched bridge uses dynamic vocal-edge spacing: it trims long
 silence before B's first vocal, preserves a short release after A's last vocal,
@@ -175,7 +171,7 @@ cd /root/shared-nvme/dlproject_work/DLProject
 /root/DLProject_pipeline_run/.run_venv/bin/python studio_frontend/app.py --host 0.0.0.0 --port 7870
 ```
 
-The frontend serves static HTML/CSS/JS directly from Python; no Node build step is required. `Analyze` runs normalization, RoFormer separation, vocal cleanup, beat/melody extraction, and the v10 boundary model. `Generate AnyAccomp` calls the real AnyAccomp backend with `fallback_on_error=False`; if required assets or imports are missing, the job fails instead of writing fallback accompaniment. See `studio_frontend/README.md` for the endpoint workflow and output paths.
+The frontend serves static HTML/CSS/JS directly from Python; no Node build step is required. `Analyze` runs normalization, RoFormer separation, vocal cleanup, beat extraction, and the in-house v10 boundary plus role-head models. `Generate AnyAccomp` calls the real AnyAccomp backend with `fallback_on_error=False`; if required assets or imports are missing, the job fails instead of writing fallback accompaniment. See `studio_frontend/README.md` for the endpoint workflow and output paths.
 
 ## AnyAccomp Editing Experiments
 

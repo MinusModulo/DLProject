@@ -101,8 +101,6 @@ def main() -> None:
         "torchaudio": torchaudio_info,
         "required_modules": module_status,
         "optional_modules": {
-            "basic_pitch": has_module("basic_pitch"),
-            "allin1": has_module("allin1"),
             "beat_this": has_module("beat_this"),
             "demucs": has_module("demucs"),
             "gradio": has_module("gradio"),

@@ -168,7 +168,7 @@ def compute_handcrafted_features(ctx: AudioContext, t: float, role: str) -> dict
         "bpm_norm": ctx.bpm / 180.0,
         "near_start": float(t < 30.0),
         "near_end": float(t > ctx.duration - 30.0),
-        "basic_pitch_available": 0.0,
+        "note_timing_available": 0.0,
         "inside_active_note": 0.0,
         "section_role_score": 0.0,
     }

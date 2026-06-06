@@ -144,8 +144,6 @@ def score_cut_pairs(
     b_cuts = [c for c in read_json(session_dir / "cut" / "B_selected_cuts.json", {}).get("candidates", []) if c.get("status") == "accepted"]
     a_beats = read_json(session_dir / "beat" / "A_beats.json", {})
     b_beats = read_json(session_dir / "beat" / "B_beats.json", {})
-    a_notes = read_json(session_dir / "melody" / "A_basic_pitch_notes.json", {}).get("notes", [])
-    b_notes = read_json(session_dir / "melody" / "B_basic_pitch_notes.json", {}).get("notes", [])
     bpm_a = float(a_beats.get("bpm") or 120.0)
     bpm_b = float(b_beats.get("bpm") or 120.0)
     rows = []
@@ -165,9 +163,7 @@ def score_cut_pairs(
         for b in b_cuts:
             beat = max(0.0, 1.0 - (a.get("distance_to_nearest_beat", 999.0) + b.get("distance_to_nearest_beat", 999.0)) / 1.0)
             tempo = float(tempo_info["score"])
-            pa = _mean_pitch(a_notes, max(a["phrase_start"], a["cut_time"] - 4.0), a["cut_time"])
-            pb = _mean_pitch(b_notes, b["cut_time"], min(b["phrase_end"], b["cut_time"] + 4.0))
-            melody = 0.5 if pa is None or pb is None else max(0.0, 1.0 - abs(pa - pb) / 18.0)
+            melody = 0.5
             ea = _energy(cleaned_vocal_path(session_dir, "A"), a["phrase_start"], a["phrase_end"])
             eb = _energy(cleaned_vocal_path(session_dir, "B"), b["phrase_start"], b["phrase_end"])
             energy = max(0.0, 1.0 - abs(ea - eb) / max(ea, eb, 1e-6))

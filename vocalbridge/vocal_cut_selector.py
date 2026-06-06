@@ -113,10 +113,8 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
     high_thr = max(float(np.percentile(env, 85)) if len(env) else 1e-6, 1e-6)
     min_activity_ratio = 0.025
     min_non_silent_duration = 0.25
-    notes_payload = read_json(session_dir / "melody" / f"{song_id}_basic_pitch_notes.json", {})
-    notes = notes_payload.get("notes", [])
-    basic_pitch_available = bool(notes) and notes_payload.get("backend") == "basic_pitch"
-    timing_notes = notes if basic_pitch_available else []
+    timing_notes = []
+    note_timing_available = False
     bars = read_json(session_dir / "music_boundary" / f"{song_id}_bar_candidates.json", {}).get("candidates", [])
     beats_payload = read_json(session_dir / "beat" / f"{song_id}_beats.json", {})
     beats = [float(t) for t in beats_payload.get("beat_times", [])]
@@ -148,7 +146,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
                 reason = "phrase_too_short"
             elif phrase_duration > 16.0:
                 reason = "phrase_too_long"
-            elif basic_pitch_available and content["num_notes"] < 3:
+            elif note_timing_available and content["num_notes"] < 3:
                 reason = "too_few_notes"
             elif inside_note:
                 reason = "inside_active_note"
@@ -253,7 +251,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
                 reason = "phrase_duration_out_of_range"
             elif content["vocal_activity_ratio"] < min_activity_ratio or content["non_silent_duration"] < min_non_silent_duration:
                 reason = "no_vocal_content_near_beat"
-            elif basic_pitch_available and content["num_notes"] < 3:
+            elif note_timing_available and content["num_notes"] < 3:
                 reason = "too_few_notes"
             elif _inside_note(timing_notes, cut_time):
                 reason = "inside_active_note"
@@ -315,7 +313,7 @@ def select_vocal_cutpoints(session_dir: str | Path, song_id: str, role: str, sea
     payload = {
         "song": song_id,
         "role": role,
-        "basic_pitch_available": basic_pitch_available,
+        "note_timing_available": note_timing_available,
         "used_uncleaned_vocal": used_uncleaned,
         "vocal_path": str(vocal_path),
         "candidates": results,

@@ -234,7 +234,7 @@ pip install -r requirements/optional.txt
 
 They are not required for the default strict pipeline.
 
-Use structure-aware selection only if `allin1` and its NATTEN stack work on your machine:
+Use structure-aware selection only if `v10 boundary model` and its NATTEN stack work on your machine:
 
 ```bash
 python scripts/run_full_pipeline.py \

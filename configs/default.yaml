@@ -26,14 +26,8 @@ phrase:
   top_b_starts: 4
 
 cut_selection:
-  selector: "beat"  # "beat" keeps the original path; "structure" uses All-In-One sections.
+  selector: "v10_role_head"
 
-structure:
-  model: "harmonix-all"
-  cache_dir: "models/allinone"
-  max_candidates: 64
-  min_phrase_seconds: 4.0
-  max_phrase_seconds: 16.0
 
 transition_scoring:
   mode: "compatibility"  # compatibility, energy_flow, low_to_high, low_to_low, balanced

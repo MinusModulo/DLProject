@@ -26,7 +26,6 @@ if str(ROOT) not in sys.path:
 from vocalbridge.anyaccomp_backend import generate_anyaccomp
 from vocalbridge.audio_io import cut_audio, ensure_dir, export_mp3, fade, read_audio, read_json, write_audio, write_json
 from vocalbridge.beat_grid import beat_grid_qa, extract_beat_grid
-from vocalbridge.melody import extract_melody, melody_qa
 from vocalbridge.mix_master import mix_pair
 from vocalbridge.pipeline import prepare_inputs
 from vocalbridge.separation import separate_song, separation_qa
@@ -501,10 +500,6 @@ def _run_analyze_job(job_id: str, project_id: str, selector: str, device: str) -
         separation_qa(session)
         _set_job(job_id, message="Cleaning vocals")
         cleanup_session_vocals(session)
-        for song in ("A", "B"):
-            _set_job(job_id, message=f"Extracting melody for Song {song}")
-            extract_melody(cleaned_vocal_path(session, song), song, session)
-        melody_qa(session)
         beat_summaries = []
         for song in ("A", "B"):
             _set_job(job_id, message=f"Extracting beat grid for Song {song}")

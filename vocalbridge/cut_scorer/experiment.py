@@ -36,7 +36,7 @@ def _standardize_features(raw: list[dict[str, float]]) -> tuple[np.ndarray, dict
     schema = list(raw[0].keys()) if raw else []
     x = np.asarray([[float(row[k]) for k in schema] for row in raw], dtype=np.float32)
     binary_prefixes = ("role_",)
-    binary_names = {"active_vocal", "near_start", "near_end", "basic_pitch_available", "inside_active_note"}
+    binary_names = {"active_vocal", "near_start", "near_end", "note_timing_available", "inside_active_note"}
     continuous = [i for i, name in enumerate(schema) if not name.startswith(binary_prefixes) and name not in binary_names]
     mean = np.zeros((len(schema),), dtype=np.float32)
     std = np.ones((len(schema),), dtype=np.float32)

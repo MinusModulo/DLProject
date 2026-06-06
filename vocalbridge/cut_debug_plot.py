@@ -26,7 +26,7 @@ def write_cut_debug_plot(session_dir: str | Path, song_id: str) -> None:
         bars = read_json(session_dir / "music_boundary" / f"{song_id}_bar_candidates.json", {}).get("candidates", [])
         cuts = read_json(session_dir / "cut" / f"{song_id}_vocal_cut_candidates.json", {}).get("candidates", [])
         selected = {c.get("id") for c in read_json(session_dir / "cut" / f"{song_id}_selected_cuts.json", {}).get("candidates", [])}
-        notes = read_json(session_dir / "melody" / f"{song_id}_basic_pitch_notes.json", {}).get("notes", [])
+        notes = []
 
         plt.figure(figsize=(12, 4))
         plt.plot(times, rms, linewidth=0.8, color="0.20", label="vocal rms")
