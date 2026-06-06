@@ -17,7 +17,11 @@ STEMS = ("vocals", "drums", "bass", "other")
 ROFORMER_MODEL_ID = "AEmotionStudio/roformer-models"
 ROFORMER_MODEL_SUBDIR = "mel_band_roformer/4stems_large"
 ROFORMER_LOCAL_DIR = Path("pretrained") / "roformer" / "mel_band_roformer" / "4stems_large"
-ROFORMER_CODE_ROOT = Path("third_party") / "Music-Source-Separation-Training"
+ROFORMER_CODE_ROOTS = (
+    Path(os.environ["VOCALBRIDGE_ROFORMER_CODE_ROOT"]) if os.environ.get("VOCALBRIDGE_ROFORMER_CODE_ROOT") else None,
+    Path("third_party") / "Music-Source-Separation-Training",
+    Path("/root/DLProject_pipeline_run/third_party/Music-Source-Separation-Training"),
+)
 
 
 def lowpass(audio: np.ndarray, sr: int, cutoff: float) -> np.ndarray:
@@ -57,22 +61,32 @@ def _load_roformer_config(config_path: Path) -> dict:
 
 
 def _roformer_code_root() -> Path:
-    root = ROFORMER_CODE_ROOT
-    if not root.exists():
-        raise RuntimeError(
-            f"Missing RoFormer code checkout at {root}. "
-            "Expected third_party/Music-Source-Separation-Training."
-        )
-    return root
+    for root in ROFORMER_CODE_ROOTS:
+        if root is None:
+            continue
+        root = root.expanduser()
+        if (root / "models" / "bs_roformer").exists():
+            return root
+    tried = ", ".join(str(root) for root in ROFORMER_CODE_ROOTS if root is not None)
+    raise RuntimeError(
+        "Missing RoFormer code checkout with models/bs_roformer. "
+        f"Tried: {tried}"
+    )
 
 
 @contextmanager
 def _prepend_sys_path(path: Path):
     path_s = str(path.resolve())
+    saved_models = {name: module for name, module in list(sys.modules.items()) if name == "models" or name.startswith("models.")}
+    for name in saved_models:
+        sys.modules.pop(name, None)
     sys.path.insert(0, path_s)
     try:
         yield
     finally:
+        for name in [name for name in list(sys.modules) if name == "models" or name.startswith("models.")]:
+            sys.modules.pop(name, None)
+        sys.modules.update(saved_models)
         try:
             sys.path.remove(path_s)
         except ValueError:

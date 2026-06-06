@@ -9,7 +9,7 @@
 <body>
   <main class="app-shell">
     <header class="topbar">
-      <div>
+      <div class="brand-block">
         <h1>VocalBridge Studio</h1>
         <p id="projectLabel">No project loaded</p>
       </div>
@@ -19,9 +19,11 @@
     <section class="toolbar">
       <label class="upload-field"><span>Song A</span><input id="songA" type="file" accept="audio/*" /></label>
       <label class="upload-field"><span>Song B</span><input id="songB" type="file" accept="audio/*" /></label>
-      <button id="uploadBtn">Upload</button>
-      <button id="analyzeBtn" disabled>Analyze v10 boundaries</button>
-      <label>Snap
+      <div class="toolbar-actions">
+        <button id="uploadBtn">Upload</button>
+        <button id="analyzeBtn" disabled>Analyze v10 boundaries</button>
+      </div>
+      <label class="select-field">Snap
         <select id="snapMode">
           <option value="none">Free</option>
           <option value="beat">Nearest beat</option>
@@ -30,7 +32,7 @@
         </select>
       </label>
       <div class="snap-readout" id="snapReadout">Snap off</div>
-      <label><input id="stopAtNext" type="checkbox" checked /> stop at next cut</label>
+      <label class="check-field"><input id="stopAtNext" type="checkbox" checked /> stop at next cut</label>
     </section>
 
     <section class="workspace">
@@ -74,9 +76,11 @@
     </section>
 
     <section class="controls">
-      <label>A pre-roll seconds <input id="aPre" type="number" min="1" max="60" step="0.5" value="12" /></label>
-      <label>B post-roll seconds <input id="bPost" type="number" min="1" max="60" step="0.5" value="12" /></label>
-      <label>Extra gap seconds <input id="gap" type="number" min="0" max="16" step="0.1" value="0" /></label>
+      <label>A pre-roll <input id="aPre" type="number" min="1" max="60" step="0.5" value="12" /></label>
+      <label>B post-roll <input id="bPost" type="number" min="1" max="60" step="0.5" value="12" /></label>
+      <label>Extra gap <input id="gap" type="number" min="0" max="16" step="0.1" value="0" /></label>
+      <label>Left prompt <input id="leftPrompt" type="number" min="0" max="12" step="0.25" value="2" /></label>
+      <label>Right prompt <input id="rightPrompt" type="number" min="0" max="12" step="0.25" value="2" /></label>
       <button id="generateBtn" disabled>Generate AnyAccomp</button>
     </section>
 

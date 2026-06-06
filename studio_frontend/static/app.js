@@ -1,7 +1,15 @@
 const state = {
   projectId: null,
   songs: {},
-  selection: { A_cut: null, B_cut: null, A_pre_seconds: 12, B_post_seconds: 12, extra_gap_seconds: 0 },
+  selection: {
+    A_cut: null,
+    B_cut: null,
+    A_pre_seconds: 12,
+    B_post_seconds: 12,
+    extra_gap_seconds: 0,
+    left_prompt_seconds: 2,
+    right_prompt_seconds: 2,
+  },
   selectedCutIds: { A: null, B: null },
   dragging: null,
   views: { A: { start: 0, end: 0 }, B: { start: 0, end: 0 } },
@@ -191,6 +199,8 @@ async function loadProject() {
   $("aPre").value = state.selection.A_pre_seconds ?? 12;
   $("bPost").value = state.selection.B_post_seconds ?? 12;
   $("gap").value = state.selection.extra_gap_seconds ?? 0;
+  $("leftPrompt").value = state.selection.left_prompt_seconds ?? 2;
+  $("rightPrompt").value = state.selection.right_prompt_seconds ?? 2;
   resetView("A", false);
   resetView("B", false);
   renderAll();
@@ -680,6 +690,8 @@ async function saveSelection() {
   state.selection.A_pre_seconds = Number($("aPre").value || 12);
   state.selection.B_post_seconds = Number($("bPost").value || 12);
   state.selection.extra_gap_seconds = Number($("gap").value || 0);
+  state.selection.left_prompt_seconds = Number($("leftPrompt").value || 2);
+  state.selection.right_prompt_seconds = Number($("rightPrompt").value || 2);
   await api("/api/selection", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -763,7 +775,7 @@ $("addCutB").onclick = () => addCut("B");
 $("deleteCutA").onclick = () => deleteSelectedCut("A");
 $("deleteCutB").onclick = () => deleteSelectedCut("B");
 
-for (const id of ["aPre", "bPost", "gap"]) {
+for (const id of ["aPre", "bPost", "gap", "leftPrompt", "rightPrompt"]) {
   $(id).addEventListener("change", saveSelection);
 }
 
@@ -835,13 +847,28 @@ function renderCutList(song) {
   }
 }
 
+function versionedAssetUrl(url, payload) {
+  if (!url) return "";
+  if (/[?&]v=/.test(url)) return url;
+  const token = payload?.asset_version || payload?.generated_at || Date.now();
+  return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(token)}`;
+}
+
+function setAudioSource(id, url) {
+  const audio = $(id);
+  if (audio.src !== url) {
+    audio.src = url;
+    audio.load();
+  }
+}
+
 function renderGenerated(payload) {
-  const transition = payload?.transition_mp3_url || payload?.transition_wav_url || "";
-  const full = payload?.full_mp3_url || payload?.full_wav_url || "";
-  $("transitionAudio").src = transition;
+  const transition = versionedAssetUrl(payload?.transition_mp3_url || payload?.transition_wav_url || "", payload);
+  const full = versionedAssetUrl(payload?.full_mp3_url || payload?.full_wav_url || "", payload);
+  setAudioSource("transitionAudio", transition);
   $("transitionDownload").href = transition || "#";
   $("transitionDownload").download = "transition_mix.mp3";
-  $("fullSongAudio").src = full;
+  setAudioSource("fullSongAudio", full);
   $("fullSongDownload").href = full || "#";
   $("fullSongDownload").download = "full_song.mp3";
 }

@@ -29,10 +29,18 @@ from vocalbridge.beat_grid import beat_grid_qa, extract_beat_grid
 from vocalbridge.mix_master import mix_pair
 from vocalbridge.pipeline import prepare_inputs
 from vocalbridge.separation import separate_song, separation_qa
-from vocalbridge.vocal_cleanup import cleaned_vocal_path, cleanup_session_vocals
 
 STUDIO_ROOT = ROOT / "outputs" / "studio"
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
+SELECTION_FIELDS = {
+    "A_cut",
+    "B_cut",
+    "A_pre_seconds",
+    "B_post_seconds",
+    "extra_gap_seconds",
+    "left_prompt_seconds",
+    "right_prompt_seconds",
+}
 V10_PIPELINE_ROOTS = [
     Path(os.environ.get("VOCALBRIDGE_V10_PIPELINE", "")),
     ROOT / "song_boundary_pipeline",
@@ -498,8 +506,6 @@ def _run_analyze_job(job_id: str, project_id: str, selector: str, device: str) -
             _set_job(job_id, message=f"Separating Song {song}")
             separate_song(session / "input" / f"{song}_normalized.wav", session / "separation" / song)
         separation_qa(session)
-        _set_job(job_id, message="Cleaning vocals")
-        cleanup_session_vocals(session)
         beat_summaries = []
         for song in ("A", "B"):
             _set_job(job_id, message=f"Extracting beat grid for Song {song}")
@@ -525,6 +531,8 @@ def _run_analyze_job(job_id: str, project_id: str, selector: str, device: str) -
         state["selection"].setdefault("A_pre_seconds", 12.0)
         state["selection"].setdefault("B_post_seconds", 12.0)
         state["selection"].setdefault("extra_gap_seconds", 0.0)
+        state["selection"].setdefault("left_prompt_seconds", 2.0)
+        state["selection"].setdefault("right_prompt_seconds", 2.0)
         _save_project_state(project_id, state)
         _set_job(job_id, status="done", message="Analysis complete", result=_project_payload(project_id))
     except Exception as exc:
@@ -535,7 +543,7 @@ def _generate_splice(project_id: str, selection: dict) -> dict:
     session = _project_dir(project_id)
     state = _project_state(project_id)
     sel = state.setdefault("selection", {})
-    sel.update({k: float(v) for k, v in selection.items() if k in {"A_cut", "B_cut", "A_pre_seconds", "B_post_seconds", "extra_gap_seconds"}})
+    sel.update({k: float(v) for k, v in selection.items() if k in SELECTION_FIELDS})
     a_cut = float(sel.get("A_cut", 0.0))
     b_cut = float(sel.get("B_cut", 0.0))
     a_pre = max(0.5, float(sel.get("A_pre_seconds", 12.0)))
@@ -596,13 +604,15 @@ def _make_generation_candidate(session: Path, selection: dict) -> tuple[Path, di
     a_pre = max(1.0, float(selection.get("A_pre_seconds", 12.0)))
     b_post = max(1.0, float(selection.get("B_post_seconds", 12.0)))
     gap_s = max(0.0, float(selection.get("extra_gap_seconds", 0.0)))
+    left_prompt = max(0.0, float(selection.get("left_prompt_seconds", 2.0)))
+    right_prompt = max(0.0, float(selection.get("right_prompt_seconds", 2.0)))
     cand = ensure_dir(session / "candidates" / "studio_selected")
     for child in cand.glob("sample_*"):
         if child.is_dir():
             shutil.rmtree(child)
 
-    a_vocal, sr = read_audio(cleaned_vocal_path(session, "A"))
-    b_vocal, _ = read_audio(cleaned_vocal_path(session, "B"), target_sr=sr)
+    a_vocal, sr = read_audio(session / "separation" / "A" / "vocals.wav")
+    b_vocal, _ = read_audio(session / "separation" / "B" / "vocals.wav", target_sr=sr)
     a_start = max(0.0, a_cut - a_pre)
     b_end = min(len(b_vocal) / sr, b_cut + b_post)
     a_seg = fade(cut_audio(a_vocal, sr, a_start, a_cut), sr, fade_seconds=0.06)
@@ -626,7 +636,11 @@ def _make_generation_candidate(session: Path, selection: dict) -> tuple[Path, di
         "B_cut_time": b_cut,
         "gap_seconds": gap_s,
         "gap_beats": 0,
-        "prompt_layout": {"left_prompt_seconds": 2.0, "right_prompt_seconds": 2.0, "total_seconds": len(stitched) / sr},
+        "prompt_layout": {
+            "left_prompt_seconds": left_prompt,
+            "right_prompt_seconds": right_prompt,
+            "total_seconds": len(stitched) / sr,
+        },
         "edit_mode": "ilvr_light",
         "ilvr": {"lambda_max": 0.08, "lambda_min": 0.01, "beta": 1.5, "pull_until_t": 0.5},
         "selection": selection,
@@ -664,9 +678,11 @@ def _run_generate_job(job_id: str, project_id: str, selection: dict) -> None:
         session = _project_dir(project_id)
         state = _project_state(project_id)
         sel = state.setdefault("selection", {})
-        sel.update({k: float(v) for k, v in selection.items() if k in {"A_cut", "B_cut", "A_pre_seconds", "B_post_seconds", "extra_gap_seconds"}})
+        sel.update({k: float(v) for k, v in selection.items() if k in SELECTION_FIELDS})
         if sel.get("A_cut") is None or sel.get("B_cut") is None:
             raise RuntimeError("Select both Song A and Song B cut points before generation.")
+        left_prompt = max(0.0, float(sel.get("left_prompt_seconds", 2.0)))
+        right_prompt = max(0.0, float(sel.get("right_prompt_seconds", 2.0)))
         _set_job(job_id, status="running", message="Preparing selected vocal segment")
         cand, cand_meta = _make_generation_candidate(session, sel)
         sample = ensure_dir(cand / "sample_00")
@@ -684,8 +700,8 @@ def _run_generate_job(job_id: str, project_id: str, selection: dict) -> None:
             ilvr_lambda_min=0.01,
             ilvr_beta=1.5,
             ilvr_pull_until_t=0.5,
-            left_prompt_seconds=2.0,
-            right_prompt_seconds=2.0,
+            left_prompt_seconds=left_prompt,
+            right_prompt_seconds=right_prompt,
         )
         _set_job(job_id, message="Mixing transition and full song")
         mix_pair(cand / "stitched_vocal.wav", sample / "accompaniment.wav", sample)
@@ -695,23 +711,30 @@ def _run_generate_job(job_id: str, project_id: str, selection: dict) -> None:
         shutil.copy2(sample / "accompaniment.wav", out / "accompaniment.wav")
         export_mp3(out / "accompaniment.wav", out / "accompaniment.mp3")
         full = _generate_full_song_from_transition(session, cand, out / "transition_mix.wav", sel, out)
+        asset_version = f"{int(time.time() * 1000)}_{job_id[:8]}"
+
+        def versioned(path: Path) -> str:
+            return f"{_public_file(path)}?v={asset_version}"
+
         payload = {
             "project_id": project_id,
             "candidate": str(cand),
             "sample": str(sample),
+            "asset_version": asset_version,
+            "generated_at": time.time(),
             "selection": sel,
             "candidate_meta": cand_meta,
             "generation": gen_meta,
             "transition_wav": str(out / "transition_mix.wav"),
             "transition_mp3": str(out / "transition_mix.mp3"),
-            "transition_wav_url": _public_file(out / "transition_mix.wav"),
-            "transition_mp3_url": _public_file(out / "transition_mix.mp3"),
-            "accompaniment_wav_url": _public_file(out / "accompaniment.wav"),
-            "accompaniment_mp3_url": _public_file(out / "accompaniment.mp3"),
+            "transition_wav_url": versioned(out / "transition_mix.wav"),
+            "transition_mp3_url": versioned(out / "transition_mix.mp3"),
+            "accompaniment_wav_url": versioned(out / "accompaniment.wav"),
+            "accompaniment_mp3_url": versioned(out / "accompaniment.mp3"),
             "full_wav": str(full["wav"]),
             "full_mp3": str(full["mp3"]),
-            "full_wav_url": _public_file(full["wav"]),
-            "full_mp3_url": _public_file(full["mp3"]),
+            "full_wav_url": versioned(full["wav"]),
+            "full_mp3_url": versioned(full["mp3"]),
             "full_duration": full["duration"],
         }
         write_json(out / "summary.json", payload)
