@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -268,6 +269,37 @@ def _run_roformer_api(input_path: Path, output_dir: Path, model_name: str) -> di
     }
 
 
+def _run_roformer_worker(input_path: Path, output_dir: Path, model_name: str) -> dict:
+    cmd = [
+        sys.executable,
+        "-m",
+        "vocalbridge.separation",
+        "--roformer-worker",
+        "--input",
+        str(input_path),
+        "--output-dir",
+        str(output_dir),
+        "--model",
+        model_name,
+    ]
+    project_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(project_root) + os.pathsep + env.get("PYTHONPATH", "")
+    for old_name in ("metadata.json", "vocals.wav", "drums.wav", "bass.wav", "other.wav"):
+        old_path = output_dir / old_name
+        if old_path.exists():
+            old_path.unlink()
+    proc = subprocess.run(cmd, cwd=str(project_root), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(detail or f"RoFormer worker exited with code {proc.returncode}")
+    meta_path = output_dir / "metadata.json"
+    payload = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if payload.get("status") != "ok":
+        raise RuntimeError(payload.get("reason") or "RoFormer worker did not write ok metadata")
+    return {k: v for k, v in payload.items() if k not in {"input", "model", "status"}}
+
+
 def _run_demucs_api(input_path: Path, output_dir: Path, model_name: str) -> dict:
     import torch
     import static_ffmpeg
@@ -332,12 +364,12 @@ def separate_song(
     }
     if roformer_requested:
         try:
-            meta.update(_run_roformer_api(input_path, output_dir, "mel_band_roformer_4stems_large"))
+            meta.update(_run_roformer_worker(input_path, output_dir, "mel_band_roformer_4stems_large"))
             write_json(output_dir / "metadata.json", meta)
             return meta
         except Exception as exc:
             meta["status"] = "failed"
-            meta["failed_backend"] = "roformer_api"
+            meta["failed_backend"] = "roformer_worker"
             meta["reason"] = str(exc)
             write_json(output_dir / "metadata.json", meta)
             raise RuntimeError(f"RoFormer separation failed: {exc}") from exc
@@ -414,3 +446,34 @@ def separation_qa(session_dir: str | Path) -> dict:
         ]
     write_json(session_dir / "separation" / "qa_separation.json", report)
     return report
+
+
+def _run_worker_cli() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--roformer-worker", action="store_true")
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--model", default="mel_band_roformer_4stems_large")
+    args = parser.parse_args()
+    if not args.roformer_worker:
+        parser.error("Only --roformer-worker is supported")
+    input_path = Path(args.input)
+    output_dir = ensure_dir(args.output_dir)
+    meta = {"input": str(input_path), "model": args.model, "status": "ok"}
+    try:
+        meta.update(_run_roformer_api(input_path, output_dir, args.model))
+        write_json(output_dir / "metadata.json", meta)
+        return 0
+    except Exception as exc:
+        meta["status"] = "failed"
+        meta["failed_backend"] = "roformer_api"
+        meta["reason"] = str(exc)
+        write_json(output_dir / "metadata.json", meta)
+        raise
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run_worker_cli())
+
