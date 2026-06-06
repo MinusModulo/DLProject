@@ -26,7 +26,7 @@ if str(ROOT) not in sys.path:
 from vocalbridge.anyaccomp_backend import generate_anyaccomp
 from vocalbridge.audio_io import cut_audio, ensure_dir, export_mp3, fade, read_audio, read_json, write_audio, write_json
 from vocalbridge.beat_grid import beat_grid_qa, extract_beat_grid
-from vocalbridge.mix_master import mix_pair
+from vocalbridge.mix_master import endpoint_accomp_gain_db, mix_pair
 from vocalbridge.pipeline import prepare_inputs
 from vocalbridge.separation import separate_song, separation_qa
 
@@ -673,6 +673,24 @@ def _generate_full_song_from_transition(session: Path, cand: Path, transition_wa
     return {"wav": full_wav, "mp3": full_mp3, "duration": float(len(full) / sr)}
 
 
+def _endpoint_accomp_gain_for_selection(session: Path, accomp_wav: Path, selection: dict, window_seconds: float = 2.0) -> tuple[float, dict]:
+    a_cut = float(selection.get("A_cut", 0.0))
+    b_cut = float(selection.get("B_cut", 0.0))
+    a_full, sr = read_audio(session / "input" / "A_normalized.wav")
+    b_full, _ = read_audio(session / "input" / "B_normalized.wav", target_sr=sr)
+    accomp, _ = read_audio(accomp_wav, target_sr=sr)
+    n = max(1, int(round(window_seconds * sr)))
+    a_end = max(0, min(len(a_full), int(round(a_cut * sr))))
+    b_start = max(0, min(len(b_full), int(round(b_cut * sr))))
+    target_left = a_full[max(0, a_end - n) : a_end]
+    target_right = b_full[b_start : min(len(b_full), b_start + n)]
+    source_left = accomp[: min(len(accomp), n)]
+    source_right = accomp[max(0, len(accomp) - n) :]
+    gain_db, meta = endpoint_accomp_gain_db(target_left, target_right, source_left, source_right, window_seconds=window_seconds)
+    meta.update({"target_left": "A_before_cut", "target_right": "B_after_cut", "source_left": "accompaniment_start", "source_right": "accompaniment_end"})
+    return gain_db, meta
+
+
 def _run_generate_job(job_id: str, project_id: str, selection: dict) -> None:
     try:
         session = _project_dir(project_id)
@@ -704,7 +722,14 @@ def _run_generate_job(job_id: str, project_id: str, selection: dict) -> None:
             right_prompt_seconds=right_prompt,
         )
         _set_job(job_id, message="Mixing transition and full song")
-        mix_pair(cand / "stitched_vocal.wav", sample / "accompaniment.wav", sample)
+        accomp_gain_db, volume_alignment = _endpoint_accomp_gain_for_selection(session, sample / "accompaniment.wav", sel)
+        mix_pair(
+            cand / "stitched_vocal.wav",
+            sample / "accompaniment.wav",
+            sample,
+            accomp_gain_db=accomp_gain_db,
+            volume_alignment=volume_alignment,
+        )
         out = ensure_dir(session / "aa_generate")
         shutil.copy2(sample / "mixed.wav", out / "transition_mix.wav")
         shutil.copy2(sample / "mixed_preview.mp3", out / "transition_mix.mp3")
